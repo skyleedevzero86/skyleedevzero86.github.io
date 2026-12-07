@@ -205,12 +205,15 @@
                 <span class="tech-tag">토스페이먼츠</span>
                 <span class="tech-tag">Testcontainers</span>
               </div>
-              <div class="project-links">
+              <div class="project-links project-links-with-pdf">
                 <a href="demo/idolglow/index.html" class="project-link" target="_blank" rel="noreferrer">
                   <i class="fas fa-external-link-alt"></i> 사이트 보기
                 </a>
                 <a href="https://github.com/skyleedevzero86/IdolGlow" class="project-link" target="_blank" rel="noreferrer">
                   <i class="fab fa-github"></i> 코드
+                </a>
+                <a href="upload/IdolGlow/IdolGlow_포트폴리오.pdf" class="project-link project-link-pdf" data-pdf-title="IdolGlow 기술 포트폴리오" target="_blank" rel="noreferrer">
+                  <i class="fas fa-file-pdf"></i> 기술 포트폴리오 PDF
                 </a>
               </div>
             </div>
@@ -234,12 +237,15 @@
                 <span class="tech-tag">PyTorch(DJL)</span>
                 <span class="tech-tag">Next.js 15</span>
               </div>
-              <div class="project-links">
+              <div class="project-links project-links-with-pdf">
                 <a href="https://skyleedevzero86.vercel.app/demos/finsight" class="project-link" target="_blank" rel="noreferrer">
                   <i class="fas fa-external-link-alt"></i> 사이트 보기
                 </a>
                 <a href="https://github.com/skyleedevzero86/FinSight" class="project-link" target="_blank" rel="noreferrer">
                   <i class="fab fa-github"></i> 코드
+                </a>
+                <a href="upload/Finsight/FinSight_포트폴리오.pdf" class="project-link project-link-pdf" data-pdf-title="Finsight 기술 포트폴리오" target="_blank" rel="noreferrer">
+                  <i class="fas fa-file-pdf"></i> 기술 포트폴리오 PDF
                 </a>
               </div>
             </div>
@@ -263,12 +269,15 @@
                 <span class="tech-tag">JSP</span>
                 <span class="tech-tag">Spring Batch</span>
               </div>
-              <div class="project-links">
+              <div class="project-links project-links-with-pdf">
                 <a href="demo/antock/index.html" class="project-link" target="_blank" rel="noreferrer">
                   <i class="fas fa-external-link-alt"></i> 사이트 보기
                 </a>
                 <a href="https://github.com/skyleedevzero86/public-data-harvester" class="project-link" target="_blank" rel="noreferrer">
                   <i class="fab fa-github"></i> 코드
+                </a>
+                <a href="upload/PublicDataHarvester/PublicDataHarvester_포트폴리오.pdf" class="project-link project-link-pdf" data-pdf-title="Public Data Harvester 기술 포트폴리오" target="_blank" rel="noreferrer">
+                  <i class="fas fa-file-pdf"></i> 기술 포트폴리오 PDF
                 </a>
               </div>
             </div>
@@ -290,12 +299,15 @@
                 <span class="tech-tag">Vue 3</span>
                 <span class="tech-tag">Swagger</span>
               </div>
-              <div class="project-links">
+              <div class="project-links project-links-with-pdf">
                 <a href="demo/kopanda/index.html" class="project-link" target="_blank" rel="noreferrer">
                   <i class="fas fa-external-link-alt"></i> 사이트 보기
                 </a>
                 <a href="https://github.com/skyleedevzero86/KAFKA_KOPANDA" class="project-link" target="_blank" rel="noreferrer">
                   <i class="fab fa-github"></i> 코드
+                </a>
+                <a href="upload/KafkaKopanda/KafkaKopanda_포트폴리오.pdf" class="project-link project-link-pdf" data-pdf-title="Kafka 모니터링 관리 플랫폼 기술 포트폴리오" target="_blank" rel="noreferrer">
+                  <i class="fas fa-file-pdf"></i> 기술 포트폴리오 PDF
                 </a>
               </div>
             </div>
@@ -837,6 +849,27 @@
               <i class="fas fa-chevron-right"></i>
             </button>
           </div>
+        </div>
+      </div>
+    </div>
+    <div id="pdfModal" class="pdf-modal" aria-hidden="true">
+      <div class="pdf-modal-panel" role="dialog" aria-modal="true" aria-labelledby="pdfModalTitle">
+        <div class="pdf-modal-header">
+          <h3 class="pdf-modal-title"><i class="fas fa-file-pdf"></i><span id="pdfModalTitle">기술 포트폴리오</span></h3>
+          <div class="pdf-modal-actions">
+            <a id="pdfModalOpen" class="pdf-modal-action" href="#" target="_blank" rel="noreferrer" aria-label="새 탭에서 열기">
+              <i class="fas fa-up-right-from-square"></i><span class="pdf-modal-action-label">새 탭</span>
+            </a>
+            <a id="pdfModalDownload" class="pdf-modal-action" href="#" download aria-label="다운로드">
+              <i class="fas fa-download"></i><span class="pdf-modal-action-label">다운로드</span>
+            </a>
+            <button type="button" class="pdf-modal-action pdf-modal-close" aria-label="닫기" onclick="closePdfModal()">
+              <i class="fas fa-xmark"></i>
+            </button>
+          </div>
+        </div>
+        <div class="pdf-modal-body">
+          <iframe id="pdfModalFrame" class="pdf-modal-frame" title="기술 포트폴리오 PDF 미리보기"></iframe>
         </div>
       </div>
     </div>

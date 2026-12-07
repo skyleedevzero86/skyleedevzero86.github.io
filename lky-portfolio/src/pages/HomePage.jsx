@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import DemoModal from '../components/DemoModal.jsx'
 import Footer from '../components/Footer.jsx'
 import Header from '../components/Header.jsx'
 import Pagination from '../components/Pagination.jsx'
+import PdfModal from '../components/PdfModal.jsx'
 import Timeline from '../components/Timeline.jsx'
 import { experiences } from '../data/experience.js'
 import { aboutStats, heroIntro, heroProofs, workStories } from '../data/highlights.js'
@@ -34,7 +35,7 @@ function ProjectAction({ action, onDemo, children }) {
   )
 }
 
-function ProjectCard({ project, onDemo, showStatusDemo = false }) {
+function ProjectCard({ project, onDemo, onPdf, showStatusDemo = false }) {
   const [imageFailed, setImageFailed] = useState(false)
   const showDemo =
     project.demo?.type === 'link' || project.demo?.type === 'route' || (showStatusDemo && project.demo?.type === 'modal')
@@ -58,11 +59,27 @@ function ProjectCard({ project, onDemo, showStatusDemo = false }) {
             </span>
           ))}
         </div>
-        <div className="project-links">
+        <div className={`project-links${project.pdf ? ' project-links-with-pdf' : ''}`}>
           {showDemo ? (
             <ProjectAction action={project.demo} onDemo={onDemo}>
               <i className="fas fa-external-link-alt" /> 사이트 보기
             </ProjectAction>
+          ) : null}
+          {project.pdf ? (
+            <a
+              className="project-link project-link-pdf"
+              href={project.pdf}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(event) => {
+                if (!onPdf || navigator.pdfViewerEnabled === false) return
+                if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return
+                event.preventDefault()
+                onPdf({ url: project.pdf, title: `${project.title} 기술 포트폴리오` })
+              }}
+            >
+              <i className="fas fa-file-pdf" /> 기술 포트폴리오 PDF
+            </a>
           ) : null}
         </div>
       </div>
@@ -74,6 +91,8 @@ export default function HomePage() {
   const navigate = useNavigate()
   const [othersOpen, setOthersOpen] = useState(false)
   const [demoProject, setDemoProject] = useState(null)
+  const [pdf, setPdf] = useState(null)
+  const closePdf = useCallback(() => setPdf(null), [])
   const [page, setPage] = useState(1)
   const totalPages = Math.ceil(otherProjects.length / HOME_PAGE_SIZE)
   const visibleOthers = useMemo(() => {
@@ -183,6 +202,7 @@ export default function HomePage() {
                   project={project}
                   showStatusDemo
                   onDemo={() => setDemoProject(project)}
+                  onPdf={setPdf}
                 />
               ))}
             </div>
@@ -286,6 +306,7 @@ export default function HomePage() {
         title={demoProject?.title}
         onClose={() => setDemoProject(null)}
       />
+      <PdfModal pdf={pdf} onClose={closePdf} />
     </>
   )
 }

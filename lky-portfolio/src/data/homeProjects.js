@@ -10,6 +10,7 @@ export const featuredProjects = [
     tech: ['Kotlin', 'Spring Boot 4', 'JPA', 'PostgreSQL', 'Querydsl', 'GraphQL', '토스페이먼츠', 'Testcontainers'],
     demo: { type: 'route', to: '/demos/idolglow' },
     code: { type: 'link', href: 'https://github.com/skyleedevzero86/IdolGlow' },
+    pdf: '/upload/IdolGlow/IdolGlow_포트폴리오.pdf',
   },
   {
     image: '/images/news.png',
@@ -20,6 +21,7 @@ export const featuredProjects = [
     tech: ['Java 21', 'Spring Boot 3.5', 'Spring Batch', 'MySQL', 'Elasticsearch', 'Redis', 'PyTorch(DJL)', 'Next.js 15'],
     demo: { type: 'route', to: '/demos/finsight' },
     code: { type: 'link', href: 'https://github.com/skyleedevzero86/FinSight' },
+    pdf: '/upload/Finsight/FinSight_포트폴리오.pdf',
   },
   {
     image: '/images/통신판매사업자관리시스템.png',
@@ -39,6 +41,7 @@ export const featuredProjects = [
     ],
     demo: { type: 'route', to: '/demos/antock' },
     code: { type: 'link', href: 'https://github.com/skyleedevzero86/public-data-harvester' },
+    pdf: '/upload/PublicDataHarvester/PublicDataHarvester_포트폴리오.pdf',
   },
   {
     image: '/images/kafkakopanda.png',
@@ -49,6 +52,7 @@ export const featuredProjects = [
     tech: ['Kotlin', 'Spring Boot', 'Kafka Client', 'H2/PostgreSQL', 'Vue 3', 'Swagger'],
     demo: { type: 'route', to: '/demos/kopanda' },
     code: { type: 'link', href: 'https://github.com/skyleedevzero86/KAFKA_KOPANDA' },
+    pdf: '/upload/KafkaKopanda/KafkaKopanda_포트폴리오.pdf',
   },
 ]
 

@@ -569,3 +569,47 @@ window.onclick = function(event) {
     closeDemoModal();
   }
 }
+
+let pdfModalPrevOverflow = "";
+
+function canPreviewPdf() {
+  return navigator.pdfViewerEnabled !== false;
+}
+
+function openPdfModal(url, title) {
+  const modal = document.getElementById("pdfModal");
+  if (!modal) return false;
+  document.getElementById("pdfModalTitle").textContent = title || "기술 포트폴리오";
+  document.getElementById("pdfModalOpen").href = url;
+  document.getElementById("pdfModalDownload").href = url;
+  document.getElementById("pdfModalFrame").src = url + "#view=FitH";
+  pdfModalPrevOverflow = document.body.style.overflow;
+  document.body.style.overflow = "hidden";
+  modal.classList.add("open");
+  modal.setAttribute("aria-hidden", "false");
+  return true;
+}
+
+function closePdfModal() {
+  const modal = document.getElementById("pdfModal");
+  if (!modal || !modal.classList.contains("open")) return;
+  modal.classList.remove("open");
+  modal.setAttribute("aria-hidden", "true");
+  document.getElementById("pdfModalFrame").src = "about:blank";
+  document.body.style.overflow = pdfModalPrevOverflow;
+}
+
+document.addEventListener("click", (event) => {
+  const link = event.target.closest("a.project-link-pdf");
+  if (!link || !canPreviewPdf()) return;
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
+  if (openPdfModal(link.getAttribute("href"), link.dataset.pdfTitle)) event.preventDefault();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closePdfModal();
+});
+
+document.addEventListener("click", (event) => {
+  if (event.target.id === "pdfModal") closePdfModal();
+});
