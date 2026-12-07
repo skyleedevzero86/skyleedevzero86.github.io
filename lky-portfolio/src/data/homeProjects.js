@@ -63,7 +63,7 @@ export const featuredProjects = [
     tech: ['Java 21', 'Spring Boot', 'MyBatis', 'MySQL', 'Spring Cloud Gateway', 'Spring AI · MCP', 'React 19', 'Refine', 'TypeScript'],
     demo: { type: 'route', to: '/demos/mini-office' },
     code: { type: 'link', href: 'https://github.com/skyleedevzero86/mini-office' },
-    pdfPending: true,
+    pdf: '/upload/Minioffice/MiniOffice_포트폴리오.pdf',
   },
 ]
 

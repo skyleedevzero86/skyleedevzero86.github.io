@@ -485,15 +485,11 @@ function projectTitleFrom(element) {
   return title ? title.textContent.trim() : "프로젝트";
 }
 
-function showDemoModal(title, label, message) {
+function showDemoModal(title) {
   const modal = document.getElementById("demoModal");
   const nameEl = document.getElementById("demoModalProject");
-  const labelEl = document.getElementById("demoModalLabel");
-  const messageEl = document.getElementById("demoModalMessage");
   if (!modal) return;
   if (nameEl) nameEl.textContent = title || "프로젝트";
-  if (labelEl) labelEl.textContent = label || "서비스 중";
-  if (messageEl) messageEl.textContent = message || "곧 서비스할예정입니다";
   modal.classList.add("open");
   modal.style.display = "flex";
   document.body.style.overflow = "hidden";
@@ -533,13 +529,6 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     img.addEventListener("error", markFailed);
     if (img.complete && img.naturalWidth === 0) markFailed();
-  });
-
-  document.querySelectorAll("button.pdf-pending").forEach((button) => {
-    button.addEventListener("click", (event) => {
-      event.preventDefault();
-      showDemoModal(projectTitleFrom(button), "기술 포트폴리오 PDF", "준비중입니다");
-    });
   });
 
   document.querySelectorAll("button.demo-status").forEach((button) => {
