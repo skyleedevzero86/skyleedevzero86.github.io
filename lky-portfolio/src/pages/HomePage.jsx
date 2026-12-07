@@ -67,11 +67,6 @@ function ProjectCard({ project, onDemo, onPdf, onPdfPending, showStatusDemo = fa
               <i className="fas fa-external-link-alt" /> 사이트 보기
             </ProjectAction>
           ) : null}
-          {project.showCode && project.code?.href ? (
-            <ProjectAction action={project.code} onDemo={onDemo}>
-              <i className="fab fa-github" /> 코드
-            </ProjectAction>
-          ) : null}
           {project.pdfPending && !project.pdf ? (
             <button type="button" className="project-link project-link-pdf" onClick={() => onPdfPending?.(project)}>
               <i className="fas fa-file-pdf" /> 기술 포트폴리오 PDF
