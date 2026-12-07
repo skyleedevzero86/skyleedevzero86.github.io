@@ -54,6 +54,18 @@ export const featuredProjects = [
     code: { type: 'link', href: 'https://github.com/skyleedevzero86/KAFKA_KOPANDA' },
     pdf: '/upload/KafkaKopanda/KafkaKopanda_포트폴리오.pdf',
   },
+  {
+    image: '/images/minioffice.png',
+    alt: 'AI 백오피스 플랫폼 (Mini Office)',
+    title: 'AI 백오피스 플랫폼',
+    description:
+      '예전 영화·드라마·애니 정보를 서비스를 멈추지 않고 새 시스템으로 옮기는 프로젝트입니다. 옮기기 전에 잘못된 자료를 미리 찾고, 옮긴 뒤에는 양쪽 자료를 맞춰 봐서 차이가 없을 때만 새 시스템으로 바꿉니다. 그 위에 편성표·이슈 관리와 AI 도우미 채팅을 갖춘 관리자 사이트를 만들었고, 위험한 작업은 담당자 승인을 받아야 실행되며 모든 기록이 남습니다.',
+    tech: ['Java 21', 'Spring Boot', 'MyBatis', 'MySQL', 'Spring Cloud Gateway', 'Spring AI · MCP', 'React 19', 'Refine', 'TypeScript'],
+    demo: { type: 'route', to: '/demos/mini-office' },
+    code: { type: 'link', href: 'https://github.com/skyleedevzero86/mini-office' },
+    showCode: true,
+    pdfPending: true,
+  },
 ]
 
 export const otherProjects = [

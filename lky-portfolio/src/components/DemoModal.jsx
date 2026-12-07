@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 
 const EMPTY_NOTICES = [{ id: 'service', label: '서비스 중' }]
 
-export default function DemoModal({ open, onClose, title = '프로젝트', notices = EMPTY_NOTICES, slides = [] }) {
+export default function DemoModal({ open, onClose, title = '프로젝트', notices = EMPTY_NOTICES, message = '곧 서비스할예정입니다', slides = [] }) {
   const showControls = slides.length >= 2
 
   useEffect(() => {
@@ -48,7 +48,7 @@ export default function DemoModal({ open, onClose, title = '프로젝트', notic
           </div>
         </aside>
         <div className="notice-popup-stage">
-          <div className="notice-popup-placeholder">곧 서비스할예정입니다</div>
+          <div className="notice-popup-placeholder">{message}</div>
           <div className={`notice-popup-controls${showControls ? '' : ' is-hidden'}`} hidden={!showControls}>
             <button type="button" aria-label="이전">
               <i className="fas fa-chevron-left" />

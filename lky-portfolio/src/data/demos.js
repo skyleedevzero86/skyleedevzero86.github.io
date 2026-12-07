@@ -15,4 +15,8 @@ export const demos = {
     title: 'IdolGlow',
     src: '/demo/idolglow/index.html',
   },
+  'mini-office': {
+    title: 'AI 백오피스 플랫폼',
+    src: '/demo/mini-office/index.html',
+  },
 }

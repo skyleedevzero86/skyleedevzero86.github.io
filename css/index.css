@@ -384,7 +384,7 @@
   background: #fff;
   border-radius: 12px;
   overflow: hidden;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(0, 0, 0, 0.2);
 }
 
 .pdf-modal-header {
@@ -489,7 +489,7 @@
   max-width: 1000px;
   height: auto;
   background: #fff;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.15);
 }
 
 .pdf-modal-page-label {

@@ -11,6 +11,8 @@ import { aboutStats, heroIntro, heroProofs, workStories } from '../data/highligh
 import { featuredProjects, HOME_PAGE_SIZE, otherProjects } from '../data/homeProjects.js'
 import { skillGroups } from '../data/skills.js'
 
+const PDF_PENDING_NOTICES = [{ id: 'pdf', label: '기술 포트폴리오 PDF' }]
+
 function ProjectAction({ action, onDemo, children }) {
   if (action.type === 'route') {
     return (
@@ -35,7 +37,7 @@ function ProjectAction({ action, onDemo, children }) {
   )
 }
 
-function ProjectCard({ project, onDemo, onPdf, showStatusDemo = false }) {
+function ProjectCard({ project, onDemo, onPdf, onPdfPending, showStatusDemo = false }) {
   const [imageFailed, setImageFailed] = useState(false)
   const showDemo =
     project.demo?.type === 'link' || project.demo?.type === 'route' || (showStatusDemo && project.demo?.type === 'modal')
@@ -59,11 +61,21 @@ function ProjectCard({ project, onDemo, onPdf, showStatusDemo = false }) {
             </span>
           ))}
         </div>
-        <div className={`project-links${project.pdf ? ' project-links-with-pdf' : ''}`}>
+        <div className={`project-links${project.pdf || project.pdfPending ? ' project-links-with-pdf' : ''}`}>
           {showDemo ? (
             <ProjectAction action={project.demo} onDemo={onDemo}>
               <i className="fas fa-external-link-alt" /> 사이트 보기
             </ProjectAction>
+          ) : null}
+          {project.showCode && project.code?.href ? (
+            <ProjectAction action={project.code} onDemo={onDemo}>
+              <i className="fab fa-github" /> 코드
+            </ProjectAction>
+          ) : null}
+          {project.pdfPending && !project.pdf ? (
+            <button type="button" className="project-link project-link-pdf" onClick={() => onPdfPending?.(project)}>
+              <i className="fas fa-file-pdf" /> 기술 포트폴리오 PDF
+            </button>
           ) : null}
           {project.pdf ? (
             <a
@@ -92,6 +104,8 @@ export default function HomePage() {
   const [othersOpen, setOthersOpen] = useState(false)
   const [demoProject, setDemoProject] = useState(null)
   const [pdf, setPdf] = useState(null)
+  const [pdfPendingProject, setPdfPendingProject] = useState(null)
+  const closePdfPending = useCallback(() => setPdfPendingProject(null), [])
   const closePdf = useCallback(() => setPdf(null), [])
   const [page, setPage] = useState(1)
   const totalPages = Math.ceil(otherProjects.length / HOME_PAGE_SIZE)
@@ -203,6 +217,7 @@ export default function HomePage() {
                   showStatusDemo
                   onDemo={() => setDemoProject(project)}
                   onPdf={setPdf}
+                  onPdfPending={setPdfPendingProject}
                 />
               ))}
             </div>
@@ -305,6 +320,13 @@ export default function HomePage() {
         open={Boolean(demoProject)}
         title={demoProject?.title}
         onClose={() => setDemoProject(null)}
+      />
+      <DemoModal
+        open={Boolean(pdfPendingProject)}
+        title={pdfPendingProject?.title}
+        notices={PDF_PENDING_NOTICES}
+        message="준비중입니다"
+        onClose={closePdfPending}
       />
       <PdfModal pdf={pdf} onClose={closePdf} />
     </>
