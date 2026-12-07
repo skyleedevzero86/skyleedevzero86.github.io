@@ -856,6 +856,7 @@
       <div class="pdf-modal-panel" role="dialog" aria-modal="true" aria-labelledby="pdfModalTitle">
         <div class="pdf-modal-header">
           <h3 class="pdf-modal-title"><i class="fas fa-file-pdf"></i><span id="pdfModalTitle">기술 포트폴리오</span></h3>
+          <span id="pdfModalCount" class="pdf-modal-count"></span>
           <div class="pdf-modal-actions">
             <a id="pdfModalOpen" class="pdf-modal-action" href="#" target="_blank" rel="noreferrer" aria-label="새 탭에서 열기">
               <i class="fas fa-up-right-from-square"></i><span class="pdf-modal-action-label">새 탭</span>
@@ -869,7 +870,8 @@
           </div>
         </div>
         <div class="pdf-modal-body">
-          <iframe id="pdfModalFrame" class="pdf-modal-frame" title="기술 포트폴리오 PDF 미리보기"></iframe>
+          <div id="pdfModalStatus" class="pdf-modal-status" role="status"></div>
+          <div id="pdfModalPages" class="pdf-modal-pages"></div>
         </div>
       </div>
     </div>

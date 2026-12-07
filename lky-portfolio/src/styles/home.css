@@ -419,17 +419,64 @@
   font-size: 1.1rem;
 }
 
+.pdf-modal-count {
+  flex: 0 0 auto;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: #e9ecef;
+  color: #495057;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pdf-modal-count:empty {
+  display: none;
+}
+
 .pdf-modal-body {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   background: #525659;
 }
 
-.pdf-modal-frame {
+.pdf-modal-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  box-sizing: border-box;
+}
+
+.pdf-modal-page {
   display: block;
   width: 100%;
-  height: 100%;
-  border: 0;
+  max-width: 1000px;
+  height: auto;
+  background: #fff;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.pdf-modal-page-label {
+  margin-top: -0.6rem;
+  color: #dee2e6;
+  font-size: 0.8rem;
+}
+
+.pdf-modal-status {
+  padding: 3rem 1.5rem;
+  color: #f1f3f5;
+  font-size: 0.95rem;
+  text-align: center;
+}
+
+.pdf-modal-status:empty {
+  display: none;
 }
 
 @media (max-width: 768px) {
@@ -443,7 +490,13 @@
   }
 
   .pdf-modal-header {
+    gap: 0.5rem;
     padding: 0.6rem 0.75rem;
+  }
+
+  .pdf-modal-pages {
+    gap: 0.75rem;
+    padding: 0.75rem;
   }
 
   .pdf-modal-action-label {

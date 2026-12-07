@@ -570,10 +570,84 @@ window.onclick = function(event) {
   }
 }
 
+const PDFJS_BASE = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
+let pdfjsLibPromise = null;
 let pdfModalPrevOverflow = "";
+let pdfRenderToken = 0;
+let pdfModalDoc = null;
 
-function canPreviewPdf() {
-  return navigator.pdfViewerEnabled !== false;
+function loadPdfJs() {
+  if (!pdfjsLibPromise) {
+    pdfjsLibPromise = import(PDFJS_BASE + "pdf.min.mjs").then((lib) => {
+      lib.GlobalWorkerOptions.workerSrc = PDFJS_BASE + "pdf.worker.min.mjs";
+      return lib;
+    });
+    pdfjsLibPromise.catch(() => {
+      pdfjsLibPromise = null;
+    });
+  }
+  return pdfjsLibPromise;
+}
+
+function setPdfModalStatus(text) {
+  document.getElementById("pdfModalStatus").textContent = text;
+}
+
+function releasePdfModalDoc() {
+  if (pdfModalDoc) {
+    pdfModalDoc.destroy();
+    pdfModalDoc = null;
+  }
+}
+
+async function renderPdfPages(url) {
+  const token = ++pdfRenderToken;
+  releasePdfModalDoc();
+  const container = document.getElementById("pdfModalPages");
+  const count = document.getElementById("pdfModalCount");
+  container.innerHTML = "";
+  count.textContent = "";
+  setPdfModalStatus("PDF를 불러오는 중입니다…");
+  try {
+    const lib = await loadPdfJs();
+    if (token !== pdfRenderToken) return;
+    const doc = await lib.getDocument(url).promise;
+    if (token !== pdfRenderToken) {
+      doc.destroy();
+      return;
+    }
+    pdfModalDoc = doc;
+    count.textContent = "총 " + doc.numPages + "페이지";
+    const styles = getComputedStyle(container);
+    const innerWidth =
+      container.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight);
+    const targetWidth = Math.min(Math.max(innerWidth, 200), 1000);
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      if (token !== pdfRenderToken) return;
+      const base = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: (targetWidth / base.width) * ratio });
+      const canvas = document.createElement("canvas");
+      canvas.className = "pdf-modal-page";
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      canvas.setAttribute("role", "img");
+      canvas.setAttribute("aria-label", n + "페이지");
+      const label = document.createElement("span");
+      label.className = "pdf-modal-page-label";
+      label.textContent = n + " / " + doc.numPages;
+      container.appendChild(canvas);
+      container.appendChild(label);
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+      if (token !== pdfRenderToken) return;
+      if (n === 1) setPdfModalStatus("");
+    }
+  } catch (error) {
+    if (token !== pdfRenderToken) return;
+    container.innerHTML = "";
+    setPdfModalStatus("미리보기를 불러오지 못했습니다. 새 탭 버튼으로 열어 주세요.");
+  }
 }
 
 function openPdfModal(url, title) {
@@ -582,11 +656,12 @@ function openPdfModal(url, title) {
   document.getElementById("pdfModalTitle").textContent = title || "기술 포트폴리오";
   document.getElementById("pdfModalOpen").href = url;
   document.getElementById("pdfModalDownload").href = url;
-  document.getElementById("pdfModalFrame").src = url + "#view=FitH";
+  document.querySelector("#pdfModal .pdf-modal-body").scrollTop = 0;
   pdfModalPrevOverflow = document.body.style.overflow;
   document.body.style.overflow = "hidden";
   modal.classList.add("open");
   modal.setAttribute("aria-hidden", "false");
+  renderPdfPages(url);
   return true;
 }
 
@@ -595,13 +670,16 @@ function closePdfModal() {
   if (!modal || !modal.classList.contains("open")) return;
   modal.classList.remove("open");
   modal.setAttribute("aria-hidden", "true");
-  document.getElementById("pdfModalFrame").src = "about:blank";
+  pdfRenderToken++;
+  releasePdfModalDoc();
+  document.getElementById("pdfModalPages").innerHTML = "";
+  setPdfModalStatus("");
   document.body.style.overflow = pdfModalPrevOverflow;
 }
 
 document.addEventListener("click", (event) => {
   const link = event.target.closest("a.project-link-pdf");
-  if (!link || !canPreviewPdf()) return;
+  if (!link) return;
   if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
   if (openPdfModal(link.getAttribute("href"), link.dataset.pdfTitle)) event.preventDefault();
 });

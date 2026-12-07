@@ -72,7 +72,7 @@ function ProjectCard({ project, onDemo, onPdf, showStatusDemo = false }) {
               target="_blank"
               rel="noreferrer"
               onClick={(event) => {
-                if (!onPdf || navigator.pdfViewerEnabled === false) return
+                if (!onPdf) return
                 if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return
                 event.preventDefault()
                 onPdf({ url: project.pdf, title: `${project.title} 기술 포트폴리오` })
