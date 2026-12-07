@@ -622,7 +622,7 @@ async function renderPdfPages(url) {
     const innerWidth =
       container.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight);
     const targetWidth = Math.min(Math.max(innerWidth, 200), 1000);
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const ratio = Math.min(Math.max(window.devicePixelRatio || 1, 2), 3);
     for (let n = 1; n <= doc.numPages; n++) {
       const page = await doc.getPage(n);
       if (token !== pdfRenderToken) return;
