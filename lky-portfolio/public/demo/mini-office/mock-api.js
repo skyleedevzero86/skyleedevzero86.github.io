@@ -1,7 +1,7 @@
 (function () {
   var TITLES = window.CM_TITLES || []
   var EXTRA = window.CM_EXTRA_CANDIDATES || []
-  var DB_KEY = 'cm-demo-db-v1'
+  var DB_KEY = 'cm-demo-db-v2'
   var MIN = 60000
   var HOUR = 3600000
   var DAY = 86400000
@@ -53,6 +53,8 @@
     ['content_find_by_external_id', 'content', 'READ', 'content:read', 0, '외부 ID로 작품을 찾습니다.'],
     ['content_search_tmdb_candidates', 'content', 'READ', 'content:read', 0, 'TMDB 연결 후보를 찾고 연결 제안 여부를 판정합니다.'],
     ['content_link_external_id', 'content', 'WRITE_HIGH', 'content:write', 1440, '비어 있는 제공처에 외부 ID 연결을 요청합니다.'],
+    ['content_find_missing_episodes', 'content', 'READ', 'content:read', 0, 'TMDB와 견주어 우리 쪽에 빠진 회차를 찾습니다.'],
+    ['content_add_missing_episodes', 'content', 'WRITE_HIGH', 'content:write', 1440, '빠진 회차를 승인 뒤에 넣습니다.'],
     ['content_update_localization', 'content', 'WRITE_LOW', 'content:write', 0, '언어별 제목과 줄거리를 고칩니다.'],
     ['content_apply_tmdb', 'content', 'WRITE_LOW', 'content:write', 0, 'TMDB 포스터와 영어 제목을 반영합니다.'],
     ['content_get_quality_report', 'content', 'READ', 'content:read', 0, '최근 데이터 품질 점검 결과를 봅니다.'],
@@ -153,7 +155,7 @@
     var titles = TITLES.map(function (t) { return buildTitle(t, people) })
     titles.forEach(function (t, i) { t.updatedAt = t0 - between(r, 1, 40) * DAY - between(r, 0, 1400) * MIN })
     var db = {
-      v: 1, t0: t0, readSource: 'NEW', titles: titles,
+      v: 2, t0: t0, readSource: 'NEW', titles: titles,
       pending: [], nextChangeAt: t0 - 3 * HOUR + between(r, 1, 4) * MIN,
       runs: [], runSeq: 0, runIssues: {}, verifies: [], jobRuns: [], jobSeq: 4180,
       lastSyncAt: Math.floor((t0 - 3 * HOUR) / MIN) * MIN, lastVerifyAt: Math.floor((t0 - 48 * HOUR) / HOUR) * HOUR + 5 * MIN,
@@ -162,13 +164,18 @@
       slots: [], slotSeq: 0, issues: [], issueSeq: 0, commentSeq: 0, attachments: [], attachSeq: 0, exposures: {},
       approvals: [], apSeq: 0, audits: [], auSeq: 0, changes: [], chSeq: 0,
       policies: POLICY_SEED.map(function (p, i) { return { toolName: p[0], domain: p[1], riskLevel: p[2], requiredPermission: p[3], enabled: true, approvalTtlMinutes: p[4], description: p[5], updatedAt: bo(t0 - (30 - i) * DAY) } }),
-      messages: [], msgSeq: 0, notifications: [], ntSeq: 0, conversations: [], convMsgs: {}, convMsgSeq: 0
+      messages: [], msgSeq: 0, notifications: [], ntSeq: 0, conversations: [], convMsgs: {}, convMsgSeq: 0,
+      notices: [], noticeSeq: 0, noticeFiles: [], noticeFileSeq: 0, tokens: [], tokenSeq: 0, episodes: {}
     }
+    seedEpisodes(db)
     seedMigration(db, r, t0)
     seedOperation(db, r, t0)
     seedGovernance(db, r, t0)
     seedInbox(db, r, t0)
     seedAgent(db, r, t0)
+    seedApprovalHistory(db, t0)
+    seedNotices(db, t0)
+    seedTokens(db, t0)
     return db
   }
 
@@ -591,7 +598,7 @@
   function findSlot(db, id) { id = Number(id); return db.slots.find(function (s) { return s.id === id }) || null }
   function findUser(db, id) { id = Number(id); return db.users.find(function (u) { return u.id === id }) || null }
   function userByName(db, name) { return db.users.find(function (u) { return u.name === name }) || null }
-  function toolName(code) { var m = { content_link_external_id: '외부 ID 연결', schedule_create_urgent_draft: '급한 편성 초안 작성', schedule_publish_slot: '편성 게시', schedule_cancel_slot: '편성 취소', exposure_hide_content: '콘텐츠 비노출', exposure_restore_content: '비노출 해제', revert_change: '변경 되돌리기' }; return m[code] || code }
+  function toolName(code) { var m = { content_link_external_id: '다른 사이트와 잇기', content_add_missing_episodes: '빠진 회차 넣기', schedule_create_urgent_draft: '급한 편성 초안 작성', schedule_publish_slot: '편성 게시', schedule_cancel_slot: '편성 취소', exposure_hide_content: '콘텐츠 비노출', exposure_restore_content: '비노출 해제', revert_change: '변경 되돌리기' }; return m[code] || code }
   function exposureOf(db, id) { return db.exposures[id] || { exposed: true, reason: null, issueId: null, approvalId: null, updatedBy: null, updatedAt: null } }
 
   function audit(db, e) {
@@ -721,6 +728,16 @@
       t.updatedAt = at
       result = { titleId: t.id, provider: args.provider, externalId: String(args.externalId), changeId: newChange(db, 'external-id', t.id, null, { provider: args.provider, externalId: String(args.externalId) }) }
       audit(db, { traceId: a.traceId, actorType: 'SYSTEM', actorId: 'approval-executor', onBehalfOf: a.requesterId, service: 'content-meta', action: 'content.external_id.link', resourceType: 'title', resourceId: t.id, before: null, after: { provider: args.provider, externalId: String(args.externalId) }, approvalId: a.id, at: at + 400 })
+    } else if (a.toolName === 'content_add_missing_episodes') {
+      var et = findTitle(db, args.titleId)
+      if (!et) return fail('작품을 찾을 수 없습니다.')
+      var nos = (args.episodeNos || []).map(Number)
+      var have = episodesOf(et.id, Number(args.seasonNo))
+      var dupNos = nos.filter(function (n) { return have.indexOf(n) >= 0 })
+      if (dupNos.length) return fail('그 사이 ' + dupNos.join(', ') + '회가 먼저 들어가 넣지 않았습니다.')
+      try { addEpisodes(et, Number(args.seasonNo), nos, at) } catch (e) { if (e instanceof HttpError) return fail(e.detail || e.message); throw e }
+      result = { titleId: et.id, seasonNo: Number(args.seasonNo), added: nos.length, changeId: newChange(db, 'episodes', { titleId: et.id, seasonNo: Number(args.seasonNo) }, null, nos) }
+      audit(db, { traceId: a.traceId, actorType: 'SYSTEM', actorId: 'approval-executor', onBehalfOf: a.requesterId, service: 'content-meta', action: 'content.episode.create', resourceType: 'title', resourceId: et.id, after: { seasonNo: Number(args.seasonNo), episodeNos: nos }, approvalId: a.id, at: at + 400 })
     } else if (a.toolName === 'revert_change') {
       var chg = db.changes.find(function (x) { return x.id === Number(args.changeId) })
       if (!chg) return fail('변경 기록 #' + args.changeId + ' 을 찾을 수 없습니다.')
@@ -728,6 +745,7 @@
       if (chg.kind === 'slot') { var ss = findSlot(db, chg.target); if (ss) ss.status = chg.before }
       if (chg.kind === 'exposure') { var ex = exposureOf(db, chg.target); db.exposures[chg.target] = Object.assign({}, ex, { exposed: chg.before, reason: chg.before ? null : ex.reason, updatedBy: requester.name, updatedAt: at }) }
       if (chg.kind === 'external-id') { var tt = findTitle(db, chg.target); if (tt) { tt.ext = tt.ext.filter(function (e) { return !(e.provider === chg.after.provider && e.externalId === chg.after.externalId) }); if (chg.after.provider.indexOf('TMDB') === 0) tt.tmdbLinked = null } }
+      if (chg.kind === 'episodes') { var et2 = findTitle(db, chg.target.titleId); if (et2) { var k2 = episodeKey(et2.id, chg.target.seasonNo); db.episodes[k2] = episodesOf(et2.id, chg.target.seasonNo).filter(function (n) { return chg.after.indexOf(n) < 0 }); var s2 = et2.seasons.find(function (x) { return x.seasonNo === chg.target.seasonNo }); if (s2) s2.loadedEpisodes = db.episodes[k2].length; et2.metaVersion++ } }
       if (chg.kind === 'slot-create') { var sc = findSlot(db, chg.target); if (sc) sc.status = 'CANCELED' }
       chg.reverted = true
       result = { revertedChangeId: chg.id, kind: chg.kind, target: chg.target, restored: chg.before }
@@ -918,6 +936,208 @@
     ])
   }
 
+  function seedNotices(db, t0) {
+    var rows = [
+      ['ALL', true, 1, 2 * DAY + 3 * HOUR, '12월 13일(토) 새벽 정기 점검 안내', '12월 13일 토요일 새벽 2시부터 4시까지 데이터베이스 정기 점검을 합니다.\n\n점검 중에는 작품 정보 조회는 그대로 되지만, 작품 정보 고치기와 편성 게시는 잠시 멈춥니다.\n점검이 끝나면 멈춰 있던 예전 시스템 변경분을 순서대로 다시 옮깁니다.\n\n급한 편성 변경이 있으면 12일 금요일 오후 6시까지 승인 요청을 올려 주세요.', [['점검_작업계획서.txt', 'text/plain', '정기 점검 작업 계획\n\n일시: 12월 13일(토) 02:00 ~ 04:00\n대상: content-meta DB, 백오피스 DB\n\n1. 01:50 예전 시스템 변경분 옮기기 멈춤\n2. 02:00 읽기 전용 전환\n3. 02:10 인덱스 다시 만들기, 통계 갱신\n4. 03:30 맞춰 보기 실행 (빠짐 0 / 다름 0 / 새 쪽에만 0 확인)\n5. 03:50 쓰기 다시 열기\n6. 04:00 멈춘 변경분 옮기기 다시 시작\n\n담당: 김도윤 (콘텐츠운영팀)\n']]],
+      ['ALL', true, 1, 6 * DAY + 5 * HOUR, '예전 콘텐츠 DB 읽기를 새 메타로 모두 바꿨습니다', '12월 3일부터 모든 화면이 새 메타 DB에서 작품 정보를 읽습니다.\n\n바꾸기 전 맞춰 보기 결과는 빠짐 0, 다름 0, 새 쪽에만 0 이었습니다.\n예전 시스템은 한 달 동안 읽기 전용으로 남겨 두고, 바뀐 내용은 1분마다 새 메타로 계속 옮깁니다.\n\n작품 정보가 예전과 다르게 보이면 이슈로 남겨 주세요.', [['읽기전환_맞춰보기_결과.csv', 'text/csv', 'table,legacy_rows,new_rows,missing,mismatch,orphan\nmovies,28,28,0,0,0\nMergedTVShow,18,18,0,0,0\ncartoon_video,6,6,0,0,0\n']]],
+      ['BACKOFFICE', true, 1, 10 * HOUR, 'AI 할 일 정책에 "빠진 회차 넣기"를 추가했습니다', 'TMDB와 우리 쪽 회차를 견주어 빠진 회차를 찾고, 승인을 받아 넣을 수 있습니다.\n\n· 빠진 회차 찾기: 조회만 하므로 바로 실행합니다.\n· 빠진 회차 넣기: 승인 뒤 바꿈. 승인함에서 콘텐츠 운영 승인자가 확인합니다.\n\n콘텐츠 상세의 "시즌과 회차 비교" 카드나 AI 도우미 채팅에서 쓸 수 있습니다.', []],
+      ['BACKOFFICE', false, 1, 1 * DAY + 2 * HOUR, '운영 열쇠 발급 절차 안내', 'content-meta 화면에서 자료를 바꾸려면 사람마다 따로 받은 운영 열쇠가 있어야 합니다.\n\n1. 팀장에게 메시지로 발급을 요청합니다.\n2. 관리자가 운영 열쇠 메뉴에서 받는 사람과 쓸 날수를 정해 발급합니다.\n3. 열쇠 원문은 발급 화면에서 한 번만 보이니 바로 전달합니다.\n4. 다 쓰면 관리자에게 폐기를 부탁해 주세요.\n\n열쇠를 다른 사람과 나눠 쓰지 마세요. 누가 바꿨는지 작업 기록에 남습니다.', [['운영열쇠_발급신청서.txt', 'text/plain', '운영 열쇠 발급 신청서\n\n받는 사람:\n소속 팀:\n쓸 날수 (1~90일):\n쓰는 이유:\n\n신청일:\n팀장 확인:\n']]],
+      ['ALL', false, 9, 2 * DAY + 7 * HOUR, '작품 상세에서 TMDB 출연진을 가져올 수 있습니다', '작품 상세의 TMDB 카드에 "출연진 가져오기" 버튼을 추가했습니다.\n\n영화는 상세에 붙은 출연진을, 시리즈는 모든 시즌을 합친 출연진을 가져옵니다.\n예전 자료의 출연진은 그대로 두고 TMDB 출연진을 따로 저장하므로 여러 번 눌러도 결과가 같습니다.', []],
+      ['BACKOFFICE', false, 6, 3 * DAY + 4 * HOUR, '연말 특집 편성 마감 일정 (12/19 금)', '12월 24일부터 1월 1일까지 연말 특집 편성은 12월 19일 금요일 오후 6시에 마감합니다.\n\n· tvN, OCN: 한지민 차장 승인\n· JTBC: 김도윤 팀장 승인\n· Mnet: 배진호 대리가 초안 정리\n\n시상식 생중계와 겹치는 시간은 미리 비워 두었습니다. 편성표에서 겹침 확인을 먼저 해 주세요.', [['연말특집_편성마감_일정.csv', 'text/csv', 'channel,deadline,approver,memo\nTVN,2026-12-19 18:00,한지민,시상식 생중계 12/31 20:00~23:30 비움\nOCN,2026-12-19 18:00,한지민,19등급 영화는 22시 이후\nJTBC,2026-12-19 18:00,김도윤,금요일 영화 편성 유지\nMNET,2026-12-19 12:00,배진호,가요대전 재방 편성\n']]],
+      ['ALL', false, 1, 4 * DAY + 6 * HOUR, '작품 상세 화면을 새로 꾸몄습니다', '작품 상세 화면 위쪽에 포스터, 배경 이미지, 예고편을 모아 보여 줍니다.\n출연진은 TMDB 사진이 있으면 사진과 함께, 없으면 예전 자료의 이름으로 보여 줍니다.\n\n휴대폰에서도 메뉴 버튼으로 다른 화면으로 갈 수 있습니다.', []],
+      ['BACKOFFICE', false, 5, 5 * DAY + 1 * HOUR, '이슈 첨부파일에 개인정보를 올리지 마세요', '이슈 첨부파일에 시청자 이름, 전화번호, 결제 내역이 보이는 화면을 올리지 마세요.\n필요하면 가린 뒤 올리고, 이미 올린 파일은 정우진 주임에게 알려 주세요.', []],
+      ['BACKOFFICE', false, 1, 8 * DAY + 2 * HOUR, '11월 운영 돌아보기 자료', '11월 운영 돌아보기 자료를 올립니다.\n\n· 승인 요청 212건, 승인 181건, 반려 19건, 기한 지남 12건\n· AI 도우미가 올린 요청은 전체의 34%\n· 정한 시간을 넘긴 배치 3건 (모두 LEGACY_VERIFY)\n\n12월에는 반려 사유 중 가장 많았던 "시간 겹침"을 줄이는 데 집중합니다.', [['11월_운영돌아보기.md', 'text/markdown', '# 11월 운영 돌아보기\n\n## 승인\n- 요청 212 / 승인 181 / 반려 19 / 기한 지남 12\n- 반려 사유 1위: 같은 채널 시간 겹침 (11건)\n\n## AI 도우미\n- 대화 486건, 툴 호출 1,302건\n- 승인 요청으로 바꾼 호출 72건\n\n## 배치\n- LEGACY_SYNC 성공률 99.8%\n- 정한 시간 넘김 3건\n']]],
+      ['ALL', false, 4, 12 * DAY + 3 * HOUR, '검색할 때 띄어쓰기와 기호를 무시합니다', '"오징어게임", "오징어 게임", "오징어-게임" 모두 같은 작품을 찾습니다.\n원제와 한국어 제목, 영어 제목을 함께 찾습니다.', []]
+    ]
+    rows.forEach(function (r) {
+      db.noticeSeq++
+      var author = findUser(db, r[2])
+      var at = t0 - r[3]
+      var n = { id: db.noticeSeq, title: r[4], body: r[5], audience: r[0], pinned: r[1], authorName: author ? author.name : '관리자', createdAt: at, updatedAt: at + (db.noticeSeq % 3 === 0 ? 2 * HOUR : 0), deleted: false }
+      db.notices.push(n)
+      r[6].forEach(function (f, i) {
+        db.noticeFileSeq++
+        db.noticeFiles.push({ id: db.noticeFileSeq, noticeId: n.id, fileName: f[0], contentType: f[1], sizeBytes: new Blob([f[2]]).size, text: f[2], createdAt: at + (i + 1) * MIN })
+      })
+    })
+  }
+
+  function tokenSecret() {
+    var abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+    var s = 'cmk_'
+    for (var i = 0; i < 32; i++) s += abc[Math.floor(Math.random() * abc.length)]
+    return s
+  }
+
+  function seedTokens(db, t0) {
+    var rows = [
+      ['이하은', '콘텐츠운영팀 작품 정보 고치기', 20, 60, 19, 2 * HOUR, 214, null],
+      ['조은비', 'TMDB 연결 검수', 25, 30, 24, 20 * MIN, 96, null],
+      ['박지훈 (외주 검수)', '12월 메타 검수 외주 계약 기간', 12, 30, 11, 3 * DAY, 41, null],
+      ['서다인 (데이터팀)', '품질 점검 결과 확인과 재실행', 9, 14, 8, 6 * HOUR, 17, null],
+      ['배진호', 'Mnet 연말 특집 작품 정보 정리', 2, 30, null, null, 0, null],
+      ['QA 자동화', '스테이징 회귀 시험용', 1, 7, null, null, 0, null],
+      ['김태오 (인턴)', '작품 현지화 입력 실습', 45, 30, 44, 16 * DAY, 58, null],
+      ['정우진', '이슈 대응 중 비노출 작품 확인', 70, 60, 69, 12 * DAY, 133, null],
+      ['오태현', '가입 승인 전 미리 발급', 20, 30, null, null, 0, 18],
+      ['박지훈 (외주 검수)', '11월 메타 검수 외주 계약 기간', 50, 30, 49, 21 * DAY, 377, 20]
+    ]
+    rows.forEach(function (r) {
+      db.tokenSeq++
+      var issued = t0 - r[2] * DAY - (db.tokenSeq * 37) * MIN
+      var secret = tokenSecret()
+      var used = r[4] != null
+      db.tokens.push({
+        tokenId: db.tokenSeq, secret: secret, tokenHint: secret.slice(-4), holderName: r[0], memo: r[1], issuedBy: '김도윤',
+        issuedAt: issued, expiresAt: issued + r[3] * DAY, firstUsedAt: used ? t0 - r[4] * DAY : null, lastUsedAt: used ? t0 - r[5] : null,
+        useCount: r[6], revokedAt: r[7] != null ? t0 - r[7] * DAY : null, revokedBy: r[7] != null ? '김도윤' : null
+      })
+    })
+  }
+
+  function seedEpisodes(db) {
+    db.episodes = {}
+    db.titles.forEach(function (t) {
+      t.seasons.forEach(function (s) {
+        var eps = []
+        for (var i = 1; i <= s.loadedEpisodes; i++) eps.push(i)
+        db.episodes[t.id + '-' + s.seasonNo] = eps
+      })
+    })
+    function set(id, no, eps) { var t = findTitle(db, id); var s = t && t.seasons.find(function (x) { return x.seasonNo === no }); if (!s) return; db.episodes[id + '-' + no] = eps; s.loadedEpisodes = eps.length }
+    var o = []
+    for (var i = 1; i <= 28; i++) if (i !== 14 && i !== 22) o.push(i)
+    set(213, 5, o)
+    set(205, 5, [1, 2, 3, 4])
+    set(216, 1, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+    set(211, 4, [1, 2, 3, 4, 5, 6, 7, 8, 9])
+    var sq = findTitle(db, 201)
+    if (sq) { sq.seasons = sq.seasons.filter(function (s) { return s.seasonNo !== 3 }); delete db.episodes['201-3'] }
+  }
+
+  function seedApprovalHistory(db, t0) {
+    var rows = [
+      [13, 'content_link_external_id', { entityType: 'TITLE', entityId: 112, provider: 'KOBIS', externalId: '20191811' }, '영화진흥위원회 영화 코드 확인', 4, 1, true],
+      [12, 'exposure_hide_content', { contentId: 117, reason: '자막 싱크 오류 신고 다수' }, '자막 싱크 오류 신고 다수', 5, 6, true],
+      [12, 'exposure_restore_content', { contentId: 117 }, '자막 다시 받아 확인 완료', 5, 6, true],
+      [11, 'content_add_missing_episodes', { titleId: 212, seasonNo: 3, episodeNos: [24, 25] }, 'TMDB와 견주어 빠진 회차 2개', 4, 9, true],
+      [10, 'content_link_external_id', { entityType: 'TITLE', entityId: 108, provider: 'IMDB', externalId: 'tt0000001' }, 'IMDb 번호 직접 확인', 4, 1, false, 'IMDb 번호가 다른 작품을 가리킵니다. 다시 확인해 주세요.'],
+      [9, 'exposure_hide_content', { contentId: 121, reason: '권리 만료 예정' }, '권리 만료 예정', 5, 6, true],
+      [7, 'content_add_missing_episodes', { titleId: 303, seasonNo: 4, episodeNos: [28] }, '파이널 시즌 마지막 회차 누락', 9, 1, true],
+      [6, 'content_link_external_id', { entityType: 'TITLE', entityId: 304, provider: 'TMDB_TV', externalId: '95479' }, 'TMDB 후보와 원제·연도 일치', 4, 9, false, '이미 다른 담당자가 같은 연결을 처리했습니다.'],
+      [5, 'exposure_restore_content', { contentId: 121 }, '권리 연장 계약 완료', 5, 1, true],
+      [4, 'content_add_missing_episodes', { titleId: 301, seasonNo: 4, episodeNos: [7, 8] }, '합동 강화 훈련편 마지막 두 회차', 4, 9, true],
+      [3, 'content_link_external_id', { entityType: 'TITLE', entityId: 114, provider: 'KOBIS', externalId: '20231592' }, '개봉 연도와 감독 일치', 9, 1, true],
+      [2, 'exposure_hide_content', { contentId: 119, reason: '포스터 저작권 문의' }, '포스터 저작권 문의', 5, 6, false, '문의만 들어온 상태라 비노출까지는 필요 없습니다.'],
+      [1, 'content_add_missing_episodes', { titleId: 304, seasonNo: 2, episodeNos: [23] }, '시부야 사변 마지막 회차', 4, 9, true]
+    ]
+    rows.forEach(function (r, i) {
+      db.apSeq++
+      var at = kstMidnight(t0 - r[0] * DAY) + (10 + (i % 7)) * HOUR + (i * 13 % 60) * MIN
+      var decidedAt = at + (40 + i * 11) * MIN
+      var req = findUser(db, r[4])
+      var apr = findUser(db, r[5])
+      var pol = db.policies.find(function (p) { return p.toolName === r[1] })
+      var a = {
+        id: db.apSeq, toolName: r[1], arguments: r[2], riskLevel: pol ? pol.riskLevel : 'WRITE_HIGH', requesterId: String(req.id), requesterName: req.name,
+        requesterType: i % 3 === 1 ? 'AGENT' : 'HUMAN', conversationId: null, reason: r[3], scopeChannel: null, status: r[6] ? 'EXECUTED' : 'REJECTED',
+        approverId: apr.name, decisionComment: r[6] ? null : r[7], decidedAt: bo(decidedAt), expiresAt: bo(at + DAY), result: r[6] ? { done: true } : null,
+        traceId: uuid(), createdAt: bo(at)
+      }
+      db.approvals.push(a)
+      audit(db, { traceId: a.traceId, actorType: a.requesterType, actorId: a.requesterType === 'AGENT' ? 'ops-agent' : req.id, onBehalfOf: a.requesterType === 'AGENT' ? req.id : null, service: 'governance', action: 'approval.request', resourceType: 'approval', resourceId: a.id, after: { toolName: a.toolName, arguments: a.arguments }, result: 'PENDING', reason: a.reason, approvalId: a.id, at: at })
+      audit(db, { traceId: a.traceId, actorType: 'HUMAN', actorId: apr.id, service: 'governance', action: r[6] ? 'approval.approve' : 'approval.reject', resourceType: 'approval', resourceId: a.id, before: { status: 'PENDING' }, after: { status: r[6] ? 'APPROVED' : 'REJECTED' }, reason: a.decisionComment, approvalId: a.id, at: decidedAt })
+    })
+  }
+
+  function episodeKey(id, no) { return id + '-' + no }
+  function episodesOf(id, no) { return (db.episodes[episodeKey(id, no)] || []).slice() }
+  function tmdbSeason(t, no) {
+    var ext = t.ext.find(function (e) { return e.provider === 'TMDB_TV' })
+    if (!ext) fail(404, 'D002', 'TMDB 연결이 없습니다.', '이 작품에는 TMDB 시리즈 연결이 없습니다. 먼저 TMDB와 이어 주세요.')
+    var u = universeTitle(ext.externalId, 'SERIES')
+    var s = u && u.kind === 'catalog' ? (u.src.seasons || []).find(function (x) { return x[0] === Number(no) }) : null
+    if (!s) fail(502, 'D003', 'TMDB 응답을 받지 못했습니다.', 'TMDB에 시즌 ' + no + ' 이(가) 없습니다.')
+    return { tmdbId: Number(ext.externalId), src: u.src, season: s }
+  }
+  function episodeDraft(src, season, n) {
+    var start = Date.parse(season[2] + 'T00:00:00Z')
+    var weekly = src.lang === 'ko' ? Math.floor((n - 1) / 2) * 7 + ((n - 1) % 2) : (n - 1) * 7
+    var r = rng(hash(src.id + '-' + season[0] + '-' + n))
+    return { episodeNo: n, episodeName: n + '화', airDate: new Date(start + weekly * DAY).toISOString().slice(0, 10), runtimeMin: Math.max(18, (src.rt || 45) + between(r, -4, 6)) }
+  }
+  function episodeGap(t, no) {
+    no = Number(no)
+    if (!(no >= 0 && no <= 99)) fail(400, 'C001', '입력값이 올바르지 않습니다.', '시즌 번호는 0부터 99까지입니다.')
+    var ts = tmdbSeason(t, no)
+    var mine = t.seasons.find(function (s) { return s.seasonNo === no })
+    var eps = episodesOf(t.id, no)
+    var missing = []
+    for (var n = 1; n <= ts.season[3]; n++) if (eps.indexOf(n) < 0) missing.push(episodeDraft(ts.src, ts.season, n))
+    return {
+      titleId: t.id, tmdbId: ts.tmdbId, seasonNo: no, seasonName: ts.season[1], seasonAirDate: ts.season[2], seasonExists: !!mine,
+      recordedEpisodes: mine ? mine.episodeCount : null, tmdbEpisodes: ts.season[3], internalEpisodes: eps.length,
+      missing: missing, extra: eps.filter(function (n) { return n > ts.season[3] })
+    }
+  }
+  function addEpisodes(t, no, nos, at) {
+    var ts = tmdbSeason(t, no)
+    var key = episodeKey(t.id, no)
+    var eps = episodesOf(t.id, no)
+    var mine = t.seasons.find(function (s) { return s.seasonNo === Number(no) })
+    if (!mine) {
+      mine = { seasonId: t.id * 100 + Number(no), seasonNo: Number(no), seasonName: ts.season[1], airDate: ts.season[2], episodeCount: ts.season[3], loadedEpisodes: 0 }
+      t.seasons.push(mine)
+      t.seasons.sort(function (a, b) { return a.seasonNo - b.seasonNo })
+    }
+    nos.forEach(function (n) { if (eps.indexOf(n) < 0) eps.push(n) })
+    eps.sort(function (a, b) { return a - b })
+    db.episodes[key] = eps
+    mine.loadedEpisodes = eps.length
+    t.metaVersion++
+    t.updatedAt = at
+    return mine
+  }
+
+  function tokenStatus(k, t) {
+    if (k.revokedAt) return 'REVOKED'
+    if (k.expiresAt <= t) return 'EXPIRED'
+    return k.firstUsedAt ? 'IN_USE' : 'UNUSED'
+  }
+  function tokenView(k, t) {
+    return { tokenId: k.tokenId, tokenHint: k.tokenHint, holderName: k.holderName, memo: k.memo, issuedBy: k.issuedBy, issuedAt: bo(k.issuedAt), expiresAt: bo(k.expiresAt), firstUsedAt: k.firstUsedAt ? bo(k.firstUsedAt) : null, lastUsedAt: k.lastUsedAt ? bo(k.lastUsedAt) : null, useCount: k.useCount, revokedAt: k.revokedAt ? bo(k.revokedAt) : null, revokedBy: k.revokedBy, status: tokenStatus(k, t) }
+  }
+  function adminTokenOk(path, given, t) {
+    if (given === 'demo-admin-token') return true
+    if (path.indexOf('/api/admin/operator-tokens') === 0) return false
+    var k = db.tokens.find(function (x) { return x.secret === given })
+    if (!k || tokenStatus(k, t) === 'REVOKED' || tokenStatus(k, t) === 'EXPIRED') return false
+    if (!k.firstUsedAt) k.firstUsedAt = t
+    k.lastUsedAt = t
+    k.useCount++
+    return true
+  }
+
+  function noticeView(n) { return { id: n.id, title: n.title, body: n.body, audience: n.audience, pinned: n.pinned, authorName: n.authorName, createdAt: bo(n.createdAt), updatedAt: bo(n.updatedAt) } }
+  function noticeSort(a, b) { return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.createdAt - a.createdAt || b.id - a.id }
+  function noticeFileUrl(f) {
+    if (f.blobKey && blobUrls[f.blobKey]) return blobUrls[f.blobKey]
+    if (f.text == null) return null
+    f.blobKey = 'n' + f.id
+    blobUrls[f.blobKey] = URL.createObjectURL(new Blob([f.text], { type: f.contentType + ';charset=utf-8' }))
+    return blobUrls[f.blobKey]
+  }
+  function noticeFileView(f) { var url = noticeFileUrl(f); return { id: f.id, noticeId: f.noticeId, fileName: f.fileName, contentType: f.contentType, sizeBytes: f.sizeBytes, createdAt: bo(f.createdAt), downloadUrl: url, downloadExpiresAt: url ? bo(now() + 15 * MIN) : null } }
+  function getNotice(id) { var n = db.notices.find(function (x) { return x.id === Number(id) && !x.deleted }); if (!n) fail(404, 'NOT_FOUND', '공지를 찾을 수 없습니다.'); return n }
+  function noticeText(v, label, max) {
+    var s = String(v == null ? '' : v).trim()
+    if (!s) fail(400, 'VALIDATION_FAILED', label + '이 필요합니다.')
+    if (s.length > max) fail(400, 'VALIDATION_FAILED', label + '은 ' + max + '자를 넘을 수 없습니다.')
+    return s
+  }
+  function noticeAudit(c, u, action, id, before, after) { audit(db, { traceId: c.traceId, actorType: 'HUMAN', actorId: u.id, service: 'operation', action: action, resourceType: 'notice', resourceId: id, before: before, after: after, at: c.t }) }
+  function like(q) { var s = String(q || '').trim().slice(0, 100).toLowerCase(); return s ? function () { for (var i = 0; i < arguments.length; i++) if (arguments[i] && String(arguments[i]).toLowerCase().indexOf(s) >= 0) return true; return false } : null }
+
   var db
   var store = (function () {
     var mem = null
@@ -927,7 +1147,7 @@
     }
   })()
   db = store.load()
-  if (!db || db.v !== 1) db = seed()
+  if (!db || db.v !== 2) db = seed()
   tick(db, now())
   store.save(db)
 
@@ -1026,7 +1246,7 @@
   }
 
   function tmdbView(t) {
-    var base = { configured: true, linked: false, provider: null, tmdbId: null, title: null, originalTitle: null, overview: null, tagline: null, posterPath: null, posterUrl: null, backdropUrl: null, releaseDate: null, runtime: null, voteAverage: null, voteCount: null, genres: [], directors: [], cast: [], imdbId: null, homepage: null, tmdbUrl: null, status: null, seasons: null, episodes: null, networks: [] }
+    var base = { configured: true, linked: false, provider: null, tmdbId: null, title: null, originalTitle: null, overview: null, tagline: null, posterPath: null, posterUrl: null, backdropUrl: null, releaseDate: null, runtime: null, voteAverage: null, voteCount: null, genres: [], directors: [], cast: [], imdbId: null, homepage: null, tmdbUrl: null, status: null, seasons: null, episodes: null, networks: [], trailers: [] }
     var ext = t.ext.find(function (e) { return e.provider === 'TMDB_MOVIE' || e.provider === 'TMDB_TV' })
     if (!ext) return base
     var u = universeTitle(ext.externalId, t.type)
@@ -1483,6 +1703,187 @@
     else if (a.text != null) { url = URL.createObjectURL(new Blob([a.text], { type: a.contentType })); blobUrls['t' + a.id] = url; a.blobKey = 't' + a.id }
     return { id: a.id, issueId: a.issueId, fileName: a.fileName, contentType: a.contentType, sizeBytes: a.sizeBytes, uploadedBy: a.uploadedBy, createdAt: bo(a.createdAt), downloadUrl: url, downloadExpiresAt: url ? bo(now() + 15 * MIN) : null }
   }
+  on('GET', '/api/operation/notices/public', function (c) {
+    var limit = Math.max(1, Math.min(20, Number(c.q.limit || 10)))
+    return db.notices.filter(function (n) { return !n.deleted && n.audience === 'ALL' }).sort(noticeSort).slice(0, limit).map(function (n) { return { id: n.id, title: n.title, body: n.body, pinned: n.pinned, createdAt: bo(n.createdAt) } })
+  })
+  on('GET', '/api/operation/notices/public/:id/attachments', function (c) {
+    var n = getNotice(c.p.id)
+    if (n.audience !== 'ALL') fail(404, 'NOT_FOUND', '공지를 찾을 수 없습니다.')
+    return db.noticeFiles.filter(function (f) { return f.noticeId === n.id }).map(function (f) { return { id: f.id, fileName: f.fileName, sizeBytes: f.sizeBytes, downloadUrl: noticeFileUrl(f) } })
+  })
+  on('GET', '/api/operation/notices', function (c) {
+    requireUser(c)
+    var m = like(c.q.q)
+    var list = db.notices.filter(function (n) { return !n.deleted && (!c.q.audience || n.audience === c.q.audience) && (!m || m(n.title, n.body)) }).sort(noticeSort)
+    return page(list.map(noticeView), c.q)
+  })
+  on('GET', '/api/operation/notices/:id', function (c) { requireUser(c); return noticeView(getNotice(c.p.id)) })
+  on('POST', '/api/operation/notices', function (c) {
+    var u = need(c, 'policy:write')
+    var b = c.body || {}
+    db.noticeSeq++
+    var n = { id: db.noticeSeq, title: noticeText(b.title, '제목', 200), body: noticeText(b.body, '본문', 10000), audience: b.audience === 'ALL' ? 'ALL' : 'BACKOFFICE', pinned: false, authorName: u.name, createdAt: c.t, updatedAt: c.t, deleted: false }
+    db.notices.push(n)
+    noticeAudit(c, u, 'notice.create', n.id, null, noticeView(n))
+    return noticeView(n)
+  })
+  on('PUT', '/api/operation/notices/:id/pin', function (c) {
+    var u = need(c, 'policy:write')
+    var n = getNotice(c.p.id)
+    var pinned = c.q.pinned === 'true'
+    if (n.pinned === pinned) return noticeView(n)
+    if (pinned && db.notices.filter(function (x) { return !x.deleted && x.pinned }).length >= 3) fail(409, 'INVALID_STATE', '맨 위 고정은 3개까지만 할 수 있습니다. 다른 공지의 고정을 먼저 풀어 주세요.')
+    var before = noticeView(n)
+    n.pinned = pinned
+    n.updatedAt = c.t
+    noticeAudit(c, u, pinned ? 'notice.pin' : 'notice.unpin', n.id, before, noticeView(n))
+    return noticeView(n)
+  })
+  on('PUT', '/api/operation/notices/:id', function (c) {
+    var u = need(c, 'policy:write')
+    var n = getNotice(c.p.id)
+    var b = c.body || {}
+    var before = noticeView(n)
+    n.title = noticeText(b.title, '제목', 200)
+    n.body = noticeText(b.body, '본문', 10000)
+    n.audience = b.audience === 'ALL' ? 'ALL' : 'BACKOFFICE'
+    n.updatedAt = c.t
+    noticeAudit(c, u, 'notice.update', n.id, before, noticeView(n))
+    return noticeView(n)
+  })
+  on('DELETE', '/api/operation/notices/:id', function (c) {
+    var u = need(c, 'policy:write')
+    var n = getNotice(c.p.id)
+    n.deleted = true
+    n.pinned = false
+    noticeAudit(c, u, 'notice.delete', n.id, noticeView(n), null)
+    return { status: 204 }
+  })
+  on('GET', '/api/operation/notices/:id/attachments', function (c) {
+    requireUser(c)
+    var n = getNotice(c.p.id)
+    return db.noticeFiles.filter(function (f) { return f.noticeId === n.id }).map(noticeFileView)
+  })
+  on('POST', '/api/operation/notices/:id/attachments', function (c) {
+    var u = need(c, 'policy:write')
+    var n = getNotice(c.p.id)
+    var file = c.body && c.body.get ? c.body.get('file') : null
+    if (!file) fail(400, 'VALIDATION_FAILED', '파일을 골라 주세요.')
+    if (db.noticeFiles.filter(function (f) { return f.noticeId === n.id }).length >= 10) fail(400, 'VALIDATION_FAILED', '공지 하나에 첨부는 10개까지 올릴 수 있습니다.')
+    if (file.size > 20 * 1024 * 1024) fail(400, 'VALIDATION_FAILED', '파일은 20MB까지 올릴 수 있습니다.')
+    db.noticeFileSeq++
+    var key = 'nu' + db.noticeFileSeq + '-' + c.t
+    blobUrls[key] = URL.createObjectURL(file)
+    var f = { id: db.noticeFileSeq, noticeId: n.id, fileName: file.name, contentType: file.type || 'application/octet-stream', sizeBytes: file.size, createdAt: c.t, blobKey: key }
+    db.noticeFiles.push(f)
+    noticeAudit(c, u, 'notice.attachment.upload', n.id, null, { fileName: f.fileName, sizeBytes: f.sizeBytes })
+    return noticeFileView(f)
+  })
+  on('DELETE', '/api/operation/notices/:id/attachments/:fileId', function (c) {
+    var u = need(c, 'policy:write')
+    var n = getNotice(c.p.id)
+    var f = db.noticeFiles.find(function (x) { return x.id === Number(c.p.fileId) && x.noticeId === n.id })
+    if (!f) fail(404, 'NOT_FOUND', '첨부를 찾을 수 없습니다.')
+    db.noticeFiles = db.noticeFiles.filter(function (x) { return x !== f })
+    noticeAudit(c, u, 'notice.attachment.delete', n.id, { fileName: f.fileName }, null)
+    return { status: 204 }
+  })
+
+  on('GET', '/api/content/admin/operator-tokens/summary', function (c) {
+    need(c, 'policy:write')
+    var out = { UNUSED: 0, IN_USE: 0, EXPIRED: 0, REVOKED: 0 }
+    db.tokens.forEach(function (k) { out[tokenStatus(k, c.t)]++ })
+    return out
+  })
+  on('GET', '/api/content/admin/operator-tokens', function (c) {
+    need(c, 'policy:write')
+    var st = c.q.status
+    if (st && ['UNUSED', 'IN_USE', 'ENDED', 'EXPIRED', 'REVOKED'].indexOf(st) < 0) fail(400, 'C001', '입력값이 올바르지 않습니다.', '상태 값이 올바르지 않습니다.')
+    var m = like(c.q.q)
+    var list = db.tokens.filter(function (k) {
+      var s = tokenStatus(k, c.t)
+      if (st === 'ENDED' && s !== 'EXPIRED' && s !== 'REVOKED') return false
+      if (st && st !== 'ENDED' && s !== st) return false
+      return !m || m(k.holderName, k.memo, k.tokenHint, k.issuedBy)
+    }).sort(function (a, b) { return b.issuedAt - a.issuedAt })
+    var size = Math.max(1, Math.min(100, Number(c.q.size || 10)))
+    var pg = Math.max(0, Number(c.q.page || 0))
+    return { items: list.slice(pg * size, pg * size + size).map(function (k) { return tokenView(k, c.t) }), page: pg, size: size, total: list.length, totalPages: Math.max(1, Math.ceil(list.length / size)) }
+  })
+  on('POST', '/api/content/admin/operator-tokens', function (c) {
+    var u = need(c, 'policy:write')
+    var b = c.body || {}
+    var holder = String(b.holderName || '').trim()
+    if (!holder) fail(400, 'C001', '입력값이 올바르지 않습니다.', '받는 사람을 적어 주세요.')
+    var days = b.validDays == null || b.validDays === '' ? 30 : Number(b.validDays)
+    if (!(days >= 1 && days <= 90)) fail(409, 'P001', '프로시저가 요청을 거절했습니다.', '쓸 수 있는 날수는 1일부터 90일까지입니다.')
+    db.tokenSeq++
+    var secret = tokenSecret()
+    var k = { tokenId: db.tokenSeq, secret: secret, tokenHint: secret.slice(-4), holderName: holder.slice(0, 100), memo: String(b.memo || '').trim() || null, issuedBy: u.name, issuedAt: c.t, expiresAt: c.t + days * DAY, firstUsedAt: null, lastUsedAt: null, useCount: 0, revokedAt: null, revokedBy: null }
+    db.tokens.push(k)
+    audit(db, { traceId: c.traceId, actorType: 'HUMAN', actorId: u.id, service: 'content-meta', action: 'operator_token.issue', resourceType: 'operator_token', resourceId: k.tokenId, after: { holderName: k.holderName, validDays: days, tokenHint: k.tokenHint }, at: c.t })
+    return { tokenId: k.tokenId, token: secret, tokenHint: k.tokenHint, holderName: k.holderName, expiresAt: bo(k.expiresAt) }
+  })
+  on('POST', '/api/content/admin/operator-tokens/:id/revoke', function (c) {
+    var u = need(c, 'policy:write')
+    var k = db.tokens.find(function (x) { return x.tokenId === Number(c.p.id) })
+    if (!k) fail(404, 'C404', '운영 열쇠를 찾을 수 없습니다.')
+    var s = tokenStatus(k, c.t)
+    if (s === 'REVOKED' || s === 'EXPIRED') fail(409, 'P001', '프로시저가 요청을 거절했습니다.', '이미 폐기했거나 기간이 끝난 열쇠입니다.')
+    k.revokedAt = c.t
+    k.revokedBy = u.name
+    audit(db, { traceId: c.traceId, actorType: 'HUMAN', actorId: u.id, service: 'content-meta', action: 'operator_token.revoke', resourceType: 'operator_token', resourceId: k.tokenId, before: { status: s }, after: { status: 'REVOKED' }, at: c.t })
+    return { status: 204 }
+  })
+
+  on('GET', '/api/content/admin/tmdb/titles/:id/seasons/:no/episode-gap', function (c) { contentGuard(c); return episodeGap(getTitle(c.p.id), c.p.no) })
+  on('GET', '/api/admin/tmdb/titles/:id/seasons/:no/episode-gap', function (c) { return episodeGap(getTitle(c.p.id), c.p.no) })
+  on('GET', '/api/admin/catalog/titles/:id/seasons/:no/episodes', function (c) {
+    var t = getTitle(c.p.id)
+    var no = Number(c.p.no)
+    var mine = t.seasons.find(function (s) { return s.seasonNo === no })
+    return { titleId: t.id, seasonNo: no, seasonExists: !!mine, episodes: episodesOf(t.id, no).map(function (n) { return { episodeNo: n } }) }
+  })
+  on('POST', '/api/admin/tmdb/titles/:id/credits', function (c) {
+    var t = getTitle(c.p.id)
+    var ext = t.ext.find(function (e) { return e.provider === 'TMDB_MOVIE' || e.provider === 'TMDB_TV' })
+    if (!ext) fail(404, 'D002', 'TMDB 연결이 없습니다.', '이 작품에는 TMDB 연결이 없습니다. 먼저 TMDB와 이어 주세요.')
+    var u = universeTitle(ext.externalId, t.type)
+    var src = u && u.kind === 'catalog' ? u.src : null
+    var cast = src ? (src.cast || []).length : 0
+    var crew = src ? (src.dir || []).length + (src.wr || []).length : 0
+    var extraCrew = 6 + hash(t.id) % 30
+    var received = cast + crew + extraCrew + (t.type === 'SERIES' ? 8 + hash(t.o) % 40 : 4 + hash(t.o) % 12)
+    t.credits.forEach(function (x) { x.nameOnly = false })
+    t.metaVersion++
+    t.updatedAt = c.t
+    return { titleId: t.id, received: received, saved: Math.min(received, 500) }
+  })
+
+  on('GET', '/api/governance/approvals/stats', function (c) {
+    var u = requireUser(c)
+    var span = Math.max(7, Math.min(90, Number(c.q.days || 14)))
+    var all = permsOf(u).indexOf('approval:decide') >= 0
+    var list = db.approvals.filter(function (a) { return all || a.requesterId === String(u.id) })
+    var byStatus = { PENDING: 0, APPROVED: 0, REJECTED: 0, EXPIRED: 0, EXECUTED: 0, FAILED: 0 }
+    list.forEach(function (a) { byStatus[a.status] = (byStatus[a.status] || 0) + 1 })
+    var first = kstMidnight(c.t) - (span - 1) * DAY
+    var daily = []
+    for (var i = 0; i < span; i++) daily.push({ date: kst(first + i * DAY).slice(0, 10), requested: 0, approved: 0, rejected: 0 })
+    function slot(ms) { var k = Math.floor((kstMidnight(ms) - first) / DAY); return k >= 0 && k < span ? daily[k] : null }
+    list.forEach(function (a) {
+      var r = slot(parseTime(a.createdAt))
+      if (r) r.requested++
+      if (a.decidedAt) {
+        var d = slot(parseTime(a.decidedAt))
+        if (d && a.status === 'REJECTED') d.rejected++
+        else if (d && (a.status === 'APPROVED' || a.status === 'EXECUTED' || a.status === 'FAILED')) d.approved++
+      }
+    })
+    return { byStatus: byStatus, daily: daily }
+  })
+
   on('GET', '/api/operation/issues/:id/attachments', function (c) { var g = getIssue(c); return db.attachments.filter(function (a) { return a.issueId === g.i.id }).map(attachmentView) })
   on('POST', '/api/operation/issues/:id/attachments', function (c) {
     var g = getIssue(c, true)
@@ -1538,9 +1939,11 @@
     var u = requireUser(c)
     var q = c.q
     var canAll = permsOf(u).indexOf('approval:decide') >= 0
+    var kw = like(q.q)
     var list = db.approvals.filter(function (a) {
       if (q.mine === 'true' || !canAll) { if (a.requesterId !== String(u.id)) return false }
       if (q.status && a.status !== q.status) return false
+      if (kw && !kw(a.toolName, a.requesterName, a.reason)) return false
       return true
     })
     list.sort(function (a, b) { return q._order === 'asc' ? a.id - b.id : b.id - a.id })
@@ -1575,6 +1978,17 @@
       if (!t) BO.notFound('작품')
       validateBo(args.provider, String(args.externalId || ''))
       if (t.ext.some(function (x) { return x.provider === args.provider })) BO.conflict('이미 연결된 제공처는 바꾸지 않습니다.')
+    }
+    if (cmd.toolName === 'content_add_missing_episodes') {
+      var et = findTitle(db, args.titleId)
+      if (!et) BO.notFound('작품 #' + args.titleId)
+      if (et.type !== 'SERIES') BO.state('시리즈 작품에만 회차를 넣을 수 있습니다.')
+      var nos = (args.episodeNos || []).map(Number).filter(function (n) { return n > 0 })
+      if (!nos.length) BO.invalid('넣을 회차를 골라 주세요.')
+      if (nos.length > 50) BO.invalid('한 번에 50개까지 넣을 수 있습니다.')
+      var have = episodesOf(et.id, Number(args.seasonNo))
+      var already = nos.filter(function (n) { return have.indexOf(n) >= 0 })
+      if (already.length) BO.conflict('이미 있는 회차가 들어 있습니다: ' + already.join(', ') + '회')
     }
     if (cmd.toolName === 'revert_change') {
       var chg = db.changes.find(function (x) { return x.id === Number(args.changeId) })
@@ -1665,7 +2079,8 @@
   on('GET', '/api/governance/messages', function (c) {
     var u = requireUser(c)
     var me = String(u.id)
-    var list = db.messages.filter(function (m) { return m.at <= c.t && (c.q.box === 'sent' ? m.senderId === me : m.recipientId === me) && (c.q.unread !== 'true' || !m.read) })
+    var kw = like(c.q.q)
+    var list = db.messages.filter(function (m) { return m.at <= c.t && (c.q.box === 'sent' ? m.senderId === me : m.recipientId === me) && (c.q.unread !== 'true' || !m.read) && (!kw || kw(m.body, m.senderName)) })
     list.sort(function (a, b) { return b.at - a.at })
     return page(list.map(messageView), c.q)
   })
@@ -1694,7 +2109,8 @@
   function notificationView(n) { return { id: n.id, kind: n.kind, title: n.title, resourceType: n.resourceType, resourceId: n.resourceId, read: n.read, createdAt: bo(n.at) } }
   on('GET', '/api/governance/notifications', function (c) {
     var u = requireUser(c)
-    var list = db.notifications.filter(function (n) { return n.userId === u.id && n.at <= c.t && (c.q.unread !== 'true' || !n.read) })
+    var kw = like(c.q.q)
+    var list = db.notifications.filter(function (n) { return n.userId === u.id && n.at <= c.t && (c.q.unread !== 'true' || !n.read) && (!kw || kw(n.title)) })
     list.sort(function (a, b) { return b.at - a.at })
     return page(list.map(notificationView), c.q)
   })
@@ -1846,6 +2262,28 @@
       var cn = call('schedule_cancel_slot', { slotId: slotNo, reason: '채팅에서 취소 요청' }, null)
       if (cn.approval) say('편성 #' + slotNo + ' 취소 승인 요청 #' + cn.approval.id + ' 을 올렸습니다.')
       else denied(cn)
+    } else if (/빠진\s*회차|회차\s*(비교|빠짐|누락)|누락\s*회차/.test(text)) {
+      var gid = titleNo
+      if (!gid) { var nt = norm(text); var hit = db.titles.filter(function (x) { return x.type === 'SERIES' && x.st !== 'DELETED' }).find(function (x) { return [koOf(x), x.o].some(function (nm) { return nm && nt.indexOf(norm(nm)) >= 0 }) }); gid = hit ? hit.id : null }
+      var sno = parseNumber(text, '시즌') || 1
+      if (!gid) say('어느 시리즈의 빠진 회차를 찾을지 알려 주세요. 예: "작품 213 시즌 5 빠진 회차 찾아줘"')
+      else {
+        var gp = call('content_find_missing_episodes', { titleId: gid, seasonNo: sno }, function () { return episodeGap(getTitle(gid), sno) })
+        if (gp.error) denied(gp)
+        else {
+          var g = gp.data
+          var nm = titleName(gid)
+          if (!g.missing.length) say(nm + ' 시즌 ' + sno + ' 은(는) TMDB ' + g.tmdbEpisodes + '개, 우리 쪽 ' + g.internalEpisodes + '개로 빠진 회차가 없습니다.' + (g.extra.length ? ' 다만 TMDB에 없는 ' + g.extra.join(', ') + '회가 우리 쪽에만 있습니다.' : ''))
+          else {
+            say(nm + ' 시즌 ' + sno + ' 은(는) TMDB ' + g.tmdbEpisodes + '개, 우리 쪽 ' + g.internalEpisodes + '개입니다.' + (g.seasonExists ? '' : ' 우리 쪽에는 이 시즌이 아직 없습니다.') + '\n빠진 회차 ' + g.missing.length + '개: ' + g.missing.slice(0, 12).map(function (m) { return m.episodeNo + '회(' + m.airDate + ')' }).join(', ') + (g.missing.length > 12 ? ' 외 ' + (g.missing.length - 12) + '개' : ''))
+            if (/넣어|추가|채워|요청/.test(text)) {
+              var ad = call('content_add_missing_episodes', { titleId: gid, seasonNo: sno, episodeNos: g.missing.slice(0, 50).map(function (m) { return m.episodeNo }), reason: 'TMDB와 견주어 빠진 회차 ' + Math.min(50, g.missing.length) + '개 넣기' }, null)
+              if (ad.approval) say('회차 넣기는 데이터를 바꾸는 작업이라 승인 요청 #' + ad.approval.id + ' 을 올렸습니다. 승인되면 시즌' + (g.seasonExists ? '에' : '을 만들고') + ' 회차를 넣습니다.')
+              else denied(ad)
+            } else say('넣으려면 "빠진 회차 넣어 줘" 라고 말씀해 주세요. 승인 요청으로 올립니다.')
+          }
+        }
+      }
     } else if (/(숨겨|숨김|비노출)/.test(text) && titleNo) {
       var hd = call('exposure_hide_content', { contentId: titleNo, issueId: issueNo || null, reason: '채팅에서 비노출 요청' }, null)
       if (hd.approval) say(titleName(titleNo) + ' 비노출은 승인 뒤에 실행됩니다. 승인 요청 #' + hd.approval.id + ' 을 올렸습니다.')
@@ -1947,7 +2385,7 @@
       else if (!st.data.total) say('"' + words + '" 로 찾은 작품이 없습니다.')
       else say('"' + words + '" 검색 결과 ' + st.data.total + '건:\n' + st.data.items.map(function (x) { return '· #' + x.titleId + ' ' + x.displayTitle + ' (' + (x.releaseDate || '').slice(0, 4) + ')' }).join('\n'))
     } else {
-      say('이렇게 말씀해 보세요.\n· "TVN 채널 편성 목록 보여줘"\n· "다음 주 금요일 20시 tvN 편성 충돌 확인해줘"\n· "편성 번호 ' + ((db.slots.find(function (s) { return s.status === 'DRAFT' && inScope(u, s.channelCode) && s.startAt > t0 }) || {}).id || 1) + ' 게시 요청 올려줘. 이유는 주말 특집 확정"\n· "이슈 1 내용 요약하고 다음에 할 일 알려줘"\n· "작품 103 TMDB 후보 찾아줘"\n위험한 변경은 바로 실행하지 않고 승인 요청으로 올립니다.')
+      say('이렇게 말씀해 보세요.\n· "TVN 채널 편성 목록 보여줘"\n· "다음 주 금요일 20시 tvN 편성 충돌 확인해줘"\n· "편성 번호 ' + ((db.slots.find(function (s) { return s.status === 'DRAFT' && inScope(u, s.channelCode) && s.startAt > t0 }) || {}).id || 1) + ' 게시 요청 올려줘. 이유는 주말 특집 확정"\n· "이슈 1 내용 요약하고 다음에 할 일 알려줘"\n· "작품 103 TMDB 후보 찾아줘"\n· "작품 213 시즌 5 빠진 회차 찾아줘"\n위험한 변경은 바로 실행하지 않고 승인 요청으로 올립니다.')
     }
     var tokens = []
     var chunks = answer.match(/[\s\S]{1,6}/g) || []
@@ -2014,7 +2452,8 @@
     var isBo = /^\/api\/(auth|operation|governance|agent|content)\//.test(path)
     try {
       if (!route) fail(404, isBo ? 'NOT_FOUND' : 'C404', isBo ? '대상을 찾을 수 없습니다.' : '요청한 주소를 찾을 수 없습니다.')
-      if (path.indexOf('/api/admin/') === 0 && !headers['x-admin-token']) fail(401, 'C401', '운영 토큰이 필요합니다.')
+      if (path.indexOf('/api/admin/') === 0 && !headers['x-admin-token']) fail(401, 'C401', '운영 열쇠가 필요합니다.', '오른쪽 위 설정에서 받은 운영 열쇠를 넣어 주세요.')
+      if (path.indexOf('/api/admin/') === 0 && !adminTokenOk(path, headers['x-admin-token'], t)) fail(401, 'C401', '운영 열쇠가 맞지 않습니다.', '폐기했거나 기간이 끝난 열쇠일 수 있습니다. 담당자에게 새 열쇠를 받아 주세요.')
       var out = route.fn(ctx)
       store.save(db)
       if (out && out.stream) return sseResponse(out.stream, signal)
