@@ -2492,22 +2492,4 @@
     reset: function () { try { sessionStorage.removeItem(DB_KEY); localStorage.removeItem('aibo.session'); localStorage.removeItem('aibo.chat.conversation') } catch (e) { } location.hash = '#/'; location.reload() }
   }
 
-  function mountSwitcher() {
-    if (document.getElementById('cm-demo-switch')) return
-    var css = document.createElement('style')
-    css.textContent = '#cm-demo-switch{position:fixed;left:12px;bottom:12px;z-index:2147483000;display:flex;gap:4px;padding:4px;border-radius:999px;background:rgba(17,24,39,.92);border:1px solid rgba(255,255,255,.18);font:600 12px/1 -apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif}#cm-demo-switch a{border:0;cursor:pointer;color:#e5e7eb;background:transparent;padding:8px 12px;border-radius:999px;text-decoration:none;font:inherit;white-space:nowrap}#cm-demo-switch a.on{background:#fff;color:#111827}body:has(.ant-drawer-open) #cm-demo-switch,body:has(.ant-modal-wrap:not([style*="display: none"])) #cm-demo-switch,body:has(.bo-sider-mask) #cm-demo-switch{display:none}@media (max-width:640px){#cm-demo-switch{left:8px;bottom:8px;font-size:11px}#cm-demo-switch a{padding:7px 9px}}'
-    document.head.appendChild(css)
-    var bar = document.createElement('div')
-    bar.id = 'cm-demo-switch'
-    bar.innerHTML = '<a href="#/" data-k="cm">메타 콘솔</a><a href="#/bo" data-k="bo">AI 백오피스</a>'
-    document.body.appendChild(bar)
-    function sync() {
-      var isBo = location.hash.indexOf('#/bo') === 0
-      bar.querySelectorAll('a').forEach(function (a) { a.classList.toggle('on', (a.getAttribute('data-k') === 'bo') === isBo) })
-    }
-    window.addEventListener('hashchange', sync)
-    sync()
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mountSwitcher)
-  else mountSwitcher()
 })()
