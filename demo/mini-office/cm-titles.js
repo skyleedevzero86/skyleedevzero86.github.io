@@ -233,3 +233,18 @@
     { provider: 'TMDB_MOVIE', tmdbId: 150540, title: '인사이드 아웃', originalTitle: 'Inside Out', date: '2015-07-09', overview: '열한 살 라일리의 머릿속 감정들의 이야기, 1편입니다.', voteAverage: 7.9 }
   ];
 })(window);
+window.CM_TMDB_ONLY = [
+  { id: 'tmdb-109445', kind: 'movie', tmdb: 109445, ko: '겨울왕국', o: 'Frozen', d: '2014-01-16', rt: 102, va: 7.2, vc: 17100, g: ['ANIMATION', 'FAMILY', 'FANTASY'], c: ['US'], ov: '얼어붙은 왕국을 구하려는 자매의 이야기, 1편입니다.', list: null },
+  { id: 'tmdb-150540', kind: 'movie', tmdb: 150540, ko: '인사이드 아웃', o: 'Inside Out', d: '2015-07-09', rt: 95, va: 7.9, vc: 22300, g: ['ANIMATION', 'FAMILY', 'COMEDY'], c: ['US'], ov: '열한 살 라일리의 머릿속 감정들의 이야기, 1편입니다.', list: null },
+  { id: 'tmdb-438631', kind: 'movie', tmdb: 438631, ko: '듄', o: 'Dune', d: '2021-10-20', rt: 155, va: 7.8, vc: 13400, g: ['SF', 'ADVENTURE'], c: ['US'], ov: '사막 행성 아라키스로 떠난 아트레이데스 가문의 이야기, 1부입니다.', list: null },
+  { id: 'tmdb-87516', kind: 'movie', tmdb: 87516, ko: '올드보이', o: 'Oldboy', d: '2013-11-27', rt: 104, va: 5.8, vc: 2100, g: ['ACTION', 'THRILLER', 'MYSTERY'], c: ['US'], ov: '같은 원작을 바탕으로 미국에서 다시 만든 작품입니다.', list: null },
+  { id: 'tmdb-9900101', kind: 'tv', tmdb: 9900101, ko: '주간 K리그 하이라이트', o: '주간 K리그 하이라이트', d: '2026-03-01', rt: 50, va: 7.1, vc: 40, g: ['REALITY'], c: ['KR'], ov: '한 주 동안 열린 프로축구 경기의 골 장면과 경기 분석을 모아 보여 줍니다.', list: 'sports', eps: 38 },
+  { id: 'tmdb-9900102', kind: 'tv', tmdb: 9900102, ko: '프로야구 하이라이트 매거진', o: '프로야구 하이라이트 매거진', d: '2026-03-28', rt: 60, va: 7.4, vc: 55, g: ['REALITY'], c: ['KR'], ov: '그날 열린 프로야구 경기의 결정적 장면과 기록을 정리합니다.', list: 'sports', eps: 120 },
+  { id: 'tmdb-9900103', kind: 'tv', tmdb: 9900103, ko: '배구 V리그 중계', o: '배구 V리그 중계', d: '2025-10-18', rt: 150, va: 6.9, vc: 21, g: ['REALITY'], c: ['KR'], ov: '남녀 프로배구 정규 리그 경기를 생중계합니다.', list: 'sports', eps: 64 },
+  { id: 'tmdb-9900104', kind: 'tv', tmdb: 9900104, ko: '골프 투어 위클리', o: 'Golf Tour Weekly', d: '2026-04-05', rt: 40, va: 6.5, vc: 12, g: ['REALITY'], c: ['KR'], ov: '국내외 골프 투어 소식과 선수 인터뷰를 전합니다.', list: 'sports', eps: 30 },
+  { id: 'tmdb-9900105', kind: 'tv', tmdb: 9900105, ko: 'e스포츠 리그 라이브', o: 'e스포츠 리그 라이브', d: '2026-01-14', rt: 180, va: 8.0, vc: 88, g: ['REALITY'], c: ['KR'], ov: '프로 게임단의 정규 리그 경기를 해설과 함께 중계합니다.', list: 'sports', eps: 72 },
+  { id: 'tmdb-9900201', kind: 'tv', tmdb: 9900201, ko: '아침 뉴스 브리핑', o: '아침 뉴스 브리핑', d: '2020-01-06', rt: 60, va: 6.2, vc: 18, g: ['DOCUMENTARY'], c: ['KR'], ov: '밤사이 들어온 소식과 오늘의 날씨, 교통 정보를 전합니다.', list: 'news', eps: 240 },
+  { id: 'tmdb-9900202', kind: 'tv', tmdb: 9900202, ko: '저녁 종합 뉴스', o: '저녁 종합 뉴스', d: '2018-03-05', rt: 70, va: 6.8, vc: 34, g: ['DOCUMENTARY'], c: ['KR'], ov: '하루의 주요 사건과 정치, 경제, 사회 소식을 종합해 전합니다.', list: 'news', eps: 300 },
+  { id: 'tmdb-9900203', kind: 'tv', tmdb: 9900203, ko: '경제 포커스', o: '경제 포커스', d: '2022-09-05', rt: 50, va: 7.0, vc: 15, g: ['DOCUMENTARY'], c: ['KR'], ov: '한 주의 경제 흐름과 생활 물가를 쉽게 풀어 설명합니다.', list: 'news', eps: 150 },
+  { id: 'tmdb-9900204', kind: 'tv', tmdb: 9900204, ko: '시사 토론 광장', o: '시사 토론 광장', d: '2019-02-14', rt: 90, va: 6.6, vc: 22, g: ['DOCUMENTARY'], c: ['KR'], ov: '한 주의 쟁점을 놓고 여러 입장의 패널이 토론합니다.', list: 'news', eps: 200 }
+]

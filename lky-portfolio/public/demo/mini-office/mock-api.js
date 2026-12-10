@@ -1,7 +1,7 @@
 (function () {
   var TITLES = window.CM_TITLES || []
   var EXTRA = window.CM_EXTRA_CANDIDATES || []
-  var DB_KEY = 'cm-demo-db-v2'
+  var DB_KEY = 'cm-demo-db-v3'
   var MIN = 60000
   var HOUR = 3600000
   var DAY = 86400000
@@ -55,6 +55,10 @@
     ['content_link_external_id', 'content', 'WRITE_HIGH', 'content:write', 1440, '비어 있는 제공처에 외부 ID 연결을 요청합니다.'],
     ['content_find_missing_episodes', 'content', 'READ', 'content:read', 0, 'TMDB와 견주어 우리 쪽에 빠진 회차를 찾습니다.'],
     ['content_add_missing_episodes', 'content', 'WRITE_HIGH', 'content:write', 1440, '빠진 회차를 승인 뒤에 넣습니다.'],
+    ['content_compare_tmdb', 'content', 'READ', 'content:read', 0, 'TMDB 값과 내부 값을 견주어 무엇이 바뀔지 보여 줍니다.'],
+    ['content_get_co_stars', 'content', 'READ', 'content:read', 0, '우리 작품에서 함께 출연한 배우를 찾습니다.'],
+    ['content_get_person_credits', 'content', 'READ', 'content:read', 0, '배우의 출연작을 TMDB 기준으로 봅니다.'],
+    ['content_find_duplicate_titles', 'content', 'READ', 'content:read', 0, '원제와 공개 연도가 겹치는 작품을 찾습니다.'],
     ['content_update_localization', 'content', 'WRITE_LOW', 'content:write', 0, '언어별 제목과 줄거리를 고칩니다.'],
     ['content_apply_tmdb', 'content', 'WRITE_LOW', 'content:write', 0, 'TMDB 포스터와 영어 제목을 반영합니다.'],
     ['content_get_quality_report', 'content', 'READ', 'content:read', 0, '최근 데이터 품질 점검 결과를 봅니다.'],
@@ -155,7 +159,7 @@
     var titles = TITLES.map(function (t) { return buildTitle(t, people) })
     titles.forEach(function (t, i) { t.updatedAt = t0 - between(r, 1, 40) * DAY - between(r, 0, 1400) * MIN })
     var db = {
-      v: 2, t0: t0, readSource: 'NEW', titles: titles,
+      v: 3, t0: t0, readSource: 'NEW', titles: titles,
       pending: [], nextChangeAt: t0 - 3 * HOUR + between(r, 1, 4) * MIN,
       runs: [], runSeq: 0, runIssues: {}, verifies: [], jobRuns: [], jobSeq: 4180,
       lastSyncAt: Math.floor((t0 - 3 * HOUR) / MIN) * MIN, lastVerifyAt: Math.floor((t0 - 48 * HOUR) / HOUR) * HOUR + 5 * MIN,
@@ -176,6 +180,7 @@
     seedApprovalHistory(db, t0)
     seedNotices(db, t0)
     seedTokens(db, t0)
+    seedTmdbWith(db, t0)
     return db
   }
 
@@ -1138,6 +1143,332 @@
   function noticeAudit(c, u, action, id, before, after) { audit(db, { traceId: c.traceId, actorType: 'HUMAN', actorId: u.id, service: 'operation', action: action, resourceType: 'notice', resourceId: id, before: before, after: after, at: c.t }) }
   function like(q) { var s = String(q || '').trim().slice(0, 100).toLowerCase(); return s ? function () { for (var i = 0; i < arguments.length; i++) if (arguments[i] && String(arguments[i]).toLowerCase().indexOf(s) >= 0) return true; return false } : null }
 
+  var TMDB_ONLY = window.CM_TMDB_ONLY || []
+  var COLLECTIONS = [
+    { name: '겨울왕국 컬렉션', ids: [109445, 330457] },
+    { name: '인사이드 아웃 컬렉션', ids: [150540, 1022789] },
+    { name: '듄 컬렉션', ids: [438631, 693134] }
+  ]
+  var REMAKES = [[670, 87516]]
+  function personTmdbId(name) { return 10000 + hash(name) % 900000 }
+  var UNIVERSE = (function () {
+    var list = []
+    TITLES.forEach(function (s) {
+      if (!s.tmdb) return
+      list.push({ kind: s.type === 'MOVIE' ? 'movie' : 'tv', tmdbId: s.tmdb, ko: s.ko, o: s.o, en: s.en || null, d: s.d, rt: s.rt, va: s.va, vc: s.vc, g: s.g, c: s.c, ov: s.ov || null, tag: s.tag || null, rating: s.rating, st: s.st, lang: s.lang, dir: s.dir || [], wr: s.wr || [], cast: s.cast || [], seasons: s.seasons || [], net: s.net || [], imdb: s.imdb || null, srcId: s.id, list: null })
+    })
+    TMDB_ONLY.forEach(function (x) {
+      list.push({ kind: x.kind, tmdbId: x.tmdb, ko: x.ko, o: x.o, en: x.o, d: x.d, rt: x.rt, va: x.va, vc: x.vc, g: x.g, c: x.c, ov: x.ov, tag: null, rating: x.list ? 'ALL' : '12', st: x.kind === 'tv' ? 'RETURNING' : 'RELEASED', lang: x.c[0] === 'KR' ? 'ko' : 'en', dir: [], wr: [], cast: [], seasons: x.kind === 'tv' ? [[1, '시즌 1', x.d, x.eps, x.eps]] : [], net: [], imdb: null, srcId: x.id, list: x.list })
+    })
+    return list
+  })()
+  var PEOPLE = (function () {
+    var map = {}
+    function add(name, e, role, character) {
+      var id = personTmdbId(name)
+      if (!map[id]) map[id] = { tmdbId: id, name: name, works: [] }
+      map[id].works.push({ e: e, role: role, character: character || null })
+    }
+    UNIVERSE.forEach(function (e) {
+      e.dir.forEach(function (n) { add(n, e, e.kind === 'movie' ? 'DIRECTOR' : 'CREATOR') })
+      e.wr.forEach(function (n) { add(n, e, 'WRITER') })
+      e.cast.forEach(function (c) { add(c[0], e, 'CAST', c[1]) })
+    })
+    return map
+  })()
+  function uniFind(kind, tmdbId) { return UNIVERSE.find(function (e) { return e.kind === kind && e.tmdbId === Number(tmdbId) }) || null }
+  function uniPoster(e) { return asset('posters/' + e.srcId + '.svg') }
+  function uniBackdrop(e) { return asset('backdrops/' + e.srcId + '.svg') }
+  function uniForTitle(t) {
+    var ext = t.ext.find(function (x) { return x.provider === 'TMDB_MOVIE' || x.provider === 'TMDB_TV' })
+    return ext ? uniFind(ext.provider === 'TMDB_MOVIE' ? 'movie' : 'tv', ext.externalId) : null
+  }
+  function internalIdFor(kind, tmdbId) {
+    var prov = kind === 'movie' ? 'TMDB_MOVIE' : 'TMDB_TV'
+    var t = db.titles.find(function (x) { return x.st !== 'DELETED' && x.ext.some(function (e) { return e.provider === prov && e.externalId === String(tmdbId) }) })
+    if (t) return t.id
+    var e = uniFind(kind, tmdbId)
+    var own = e && typeof e.srcId === 'number' ? findTitle(db, e.srcId) : null
+    return own && own.st !== 'DELETED' ? own.id : null
+  }
+  function uniCard(e, note) {
+    return { kind: e.kind, tmdbId: e.tmdbId, title: e.ko, originalTitle: e.o, date: e.d, imageUrl: uniPoster(e), backdropUrl: uniBackdrop(e), voteAverage: e.va, overview: e.ov, note: note || null, internalTitleId: internalIdFor(e.kind, e.tmdbId) }
+  }
+  function uniScore(a, b) {
+    var s = 0
+    a.g.forEach(function (g) { if (b.g.indexOf(g) >= 0) s++ })
+    COLLECTIONS.forEach(function (c) { if (c.ids.indexOf(a.tmdbId) >= 0 && c.ids.indexOf(b.tmdbId) >= 0) s += 5 })
+    REMAKES.forEach(function (p) { if (p.indexOf(a.tmdbId) >= 0 && p.indexOf(b.tmdbId) >= 0) s += 4 })
+    if (a.c[0] === b.c[0]) s += 0.5
+    return s
+  }
+  function uniSimilar(e) {
+    return UNIVERSE.filter(function (x) { return x !== e && x.kind === e.kind && !x.list && uniScore(e, x) >= 1 })
+      .sort(function (a, b) { return uniScore(e, b) - uniScore(e, a) || b.vc - a.vc }).slice(0, 12)
+  }
+  function uniRecommend(e) {
+    var sim = uniSimilar(e).slice(0, 4)
+    return UNIVERSE.filter(function (x) { return x !== e && x.kind === e.kind && !x.list && sim.indexOf(x) < 0 && uniScore(e, x) >= 1 })
+      .sort(function (a, b) { return b.va * uniScore(e, b) - a.va * uniScore(e, a) }).slice(0, 12)
+  }
+  function uniStatus(e) { return e.kind === 'movie' ? 'Released' : e.st === 'ENDED' ? 'Ended' : 'Returning Series' }
+  function uniEpisodeDate(e, season, n) {
+    var start = Date.parse(season[2] + 'T00:00:00Z')
+    var step = e.list === 'news' ? (n - 1) : e.list === 'sports' ? Math.floor((n - 1) * 3.5) : e.lang === 'ko' ? Math.floor((n - 1) / 2) * 7 + ((n - 1) % 2) : (n - 1) * 7
+    return new Date(start + step * DAY).toISOString().slice(0, 10)
+  }
+  function uniEpisode(e, season, n) {
+    var r = rng(hash(e.tmdbId + '-' + season[0] + '-' + n))
+    return { episodeNo: n, name: n + '화', overview: null, airDate: uniEpisodeDate(e, season, n), runtime: Math.max(18, (e.rt || 45) + between(r, -4, 6)), stillUrl: null, voteAverage: Math.round((e.va - 0.6 + r() * 1.2) * 10) / 10 }
+  }
+  function uniTotalEpisodes(e) { var n = 0; e.seasons.forEach(function (s) { n += s[3] }); return n }
+  function uniMakers(e) {
+    return e.dir.map(function (n) { return { tmdbId: personTmdbId(n), name: n, profileUrl: null, role: e.kind === 'movie' ? '감독' : '크리에이터', episodeCount: null } })
+      .concat(e.wr.map(function (n) { return { tmdbId: personTmdbId(n), name: n, profileUrl: null, role: '각본', episodeCount: null } }))
+  }
+  function uniCast(e) { var eps = e.kind === 'tv' ? uniTotalEpisodes(e) : null; return e.cast.map(function (c) { return { tmdbId: personTmdbId(c[0]), name: c[0], profileUrl: null, role: c[1] || null, episodeCount: eps } }) }
+  function exploreTitle(kind, tmdbId) {
+    var e = uniFind(kind, tmdbId)
+    if (!e) fail(404, 'D004', 'TMDB에서 작품을 찾지 못했습니다.', 'TMDB ' + kind + ' ' + tmdbId + ' 번 작품이 없습니다.')
+    var coll = COLLECTIONS.find(function (c) { return c.ids.indexOf(e.tmdbId) >= 0 })
+    return {
+      kind: e.kind, tmdbId: e.tmdbId, internalTitleId: internalIdFor(e.kind, e.tmdbId), title: e.ko, originalTitle: e.o, tagline: e.tag, overview: e.ov,
+      posterUrl: uniPoster(e), backdropUrl: uniBackdrop(e), date: e.d, runtime: e.rt, status: uniStatus(e), certification: e.rating === 'ALL' ? 'All' : e.rating,
+      voteAverage: e.va, voteCount: e.vc, genres: e.g.map(function (g) { return GENRE_KO[g] }), countries: e.c.slice(), companies: [], makers: uniMakers(e), cast: uniCast(e), videos: [],
+      seasons: e.seasons.map(function (s) { return { seasonNo: s[0], name: s[1], airDate: s[2], episodeCount: s[3], posterUrl: uniPoster(e) } }),
+      similar: uniSimilar(e).map(function (x) { return uniCard(x) }), recommendations: uniRecommend(e).map(function (x) { return uniCard(x) }),
+      collection: coll ? coll.ids.map(function (id) { return uniFind('movie', id) }).filter(Boolean).map(function (x) { return uniCard(x) }) : [], collectionName: coll ? coll.name : null,
+      keywords: [], providers: [], providerLink: null, reviews: [], homepage: null, tmdbUrl: 'https://www.themoviedb.org/' + e.kind + '/' + e.tmdbId
+    }
+  }
+  function uniSeason(e, no) {
+    var s = e && e.seasons.find(function (x) { return x[0] === Number(no) })
+    if (!s) fail(404, 'D004', 'TMDB에서 시즌을 찾지 못했습니다.', '시즌 ' + no + ' 이(가) 없습니다.')
+    return s
+  }
+  function explorePerson(id) {
+    var p = PEOPLE[Number(id)]
+    if (!p) fail(404, 'D004', 'TMDB에서 인물을 찾지 못했습니다.', 'TMDB 인물 ' + id + ' 번이 없습니다.')
+    var cast = p.works.filter(function (w) { return w.role === 'CAST' })
+    var crew = p.works.filter(function (w) { return w.role !== 'CAST' })
+    var roleKo = { DIRECTOR: '감독', CREATOR: '크리에이터', WRITER: '각본' }
+    return {
+      tmdbId: p.tmdbId, name: p.name, knownFor: cast.length >= crew.length ? '연기' : crew.some(function (w) { return w.role === 'WRITER' }) && !crew.some(function (w) { return w.role !== 'WRITER' }) ? '각본' : '연출',
+      biography: null, birthday: null, deathday: null, birthPlace: null, profileUrl: null, otherNames: [],
+      castWorks: cast.sort(function (a, b) { return b.e.d.localeCompare(a.e.d) }).map(function (w) { return uniCard(w.e, w.character) }),
+      crewWorks: crew.sort(function (a, b) { return b.e.d.localeCompare(a.e.d) }).map(function (w) { return uniCard(w.e, roleKo[w.role]) }),
+      photos: [], imdbId: null, instagram: null, tmdbUrl: 'https://www.themoviedb.org/person/' + p.tmdbId
+    }
+  }
+  function exploreCoWorkers(id) {
+    var p = PEOPLE[Number(id)]
+    if (!p) fail(404, 'D004', 'TMDB에서 인물을 찾지 못했습니다.')
+    var actors = {}
+    var directors = {}
+    p.works.forEach(function (w) {
+      var e = w.e
+      function put(map, name) {
+        var pid = personTmdbId(name)
+        if (pid === p.tmdbId) return
+        if (!map[pid]) map[pid] = { tmdbId: pid, name: name, profileUrl: null, sharedCount: 0, sharedTitles: [] }
+        if (map[pid].sharedTitles.indexOf(e.ko) < 0) { map[pid].sharedCount++; map[pid].sharedTitles.push(e.ko) }
+      }
+      e.cast.forEach(function (c) { put(actors, c[0]) })
+      e.dir.forEach(function (n) { put(directors, n) })
+    })
+    function top(map) { return Object.keys(map).map(function (k) { return map[k] }).sort(function (a, b) { return b.sharedCount - a.sharedCount || a.name.localeCompare(b.name, 'ko') }).slice(0, 20) }
+    return { actors: top(actors), directors: top(directors) }
+  }
+  function catalogCoStars(id, limit) {
+    var p = PEOPLE[Number(id)]
+    var name = p ? p.name : null
+    if (!name) return []
+    var map = {}
+    live(db).forEach(function (t) {
+      if (!t.credits.some(function (c) { return c.personName === name })) return
+      t.credits.forEach(function (c) {
+        if (c.roleType !== 'CAST' || c.personName === name) return
+        if (!map[c.personName]) map[c.personName] = { personId: c.personId, tmdbPersonId: String(personTmdbId(c.personName)), personName: c.personName, profilePath: null, sharedCount: 0, titles: [] }
+        if (map[c.personName].titles.indexOf(displayOf(t)) < 0) { map[c.personName].sharedCount++; map[c.personName].titles.push(displayOf(t)) }
+      })
+    })
+    return Object.keys(map).map(function (k) { var x = map[k]; return { personId: x.personId, tmdbPersonId: x.tmdbPersonId, personName: x.personName, profilePath: null, sharedCount: x.sharedCount, sharedTitles: x.titles.join(', ') } })
+      .sort(function (a, b) { return b.sharedCount - a.sharedCount || a.personName.localeCompare(b.personName, 'ko') }).slice(0, Math.max(1, Math.min(100, Number(limit || 30))))
+  }
+  function tmdbCreditRows(t) {
+    var e = uniForTitle(t)
+    if (!e) return []
+    var rows = []
+    var order = 0
+    var eps = e.kind === 'tv' ? uniTotalEpisodes(e) : null
+    e.dir.forEach(function (n) { rows.push({ personId: personTmdbId(n), tmdbPersonId: String(personTmdbId(n)), personName: n, profilePath: null, roleType: e.kind === 'movie' ? 'DIRECTOR' : 'CREATOR', job: e.kind === 'movie' ? 'Director' : 'Creator', characterName: '', episodeCount: null, creditOrder: order++ }) })
+    e.wr.forEach(function (n) { rows.push({ personId: personTmdbId(n), tmdbPersonId: String(personTmdbId(n)), personName: n, profilePath: null, roleType: 'WRITER', job: e.kind === 'movie' ? 'Screenplay' : 'Writer', characterName: '', episodeCount: null, creditOrder: order++ }) })
+    e.cast.forEach(function (c, i) { rows.push({ personId: personTmdbId(c[0]), tmdbPersonId: String(personTmdbId(c[0])), personName: c[0], profilePath: null, roleType: 'CAST', job: 'Actor', characterName: c[1] || '', episodeCount: eps, creditOrder: i }) })
+    return rows
+  }
+  function tmdbRelationRows(t) {
+    var e = uniForTitle(t)
+    if (!e) return []
+    function row(type) { return function (x, i) { return { relationType: type, targetKind: x.kind === 'movie' ? 'MOVIE' : 'TV', targetTmdbId: x.tmdbId, targetTitle: x.ko, originalTitle: x.o, posterPath: uniPoster(x), releaseDate: x.d, voteAverage: x.va, rankNo: i + 1, internalTitleId: internalIdFor(x.kind, x.tmdbId) } } }
+    return uniSimilar(e).slice(0, 10).map(row('SIMILAR')).concat(uniRecommend(e).slice(0, 10).map(row('RECOMMENDATION')))
+  }
+  function collectCredits(t) {
+    t.tmdbCredits = tmdbCreditRows(t)
+    t.tmdbRelations = tmdbRelationRows(t)
+    return { rows: t.tmdbCredits.length, relations: t.tmdbRelations.length }
+  }
+  function tmdbLinkedTitles() { return live(db).filter(function (t) { return !!uniForTitle(t) }) }
+  function seedTmdb(o, t0) {
+    var skip = [203, 215, 304]
+    o.titles.forEach(function (t) { t.tmdbCredits = []; t.tmdbRelations = []; if (skip.indexOf(t.id) < 0 && uniForTitle(t)) collectCredits(t) })
+    var linked = tmdbLinkedTitles()
+    var rows = 0
+    var rels = 0
+    linked.forEach(function (t) { rows += t.tmdbCredits.length; rels += t.tmdbRelations.length })
+    var cStart = t0 - 2 * DAY - 5 * HOUR
+    o.collect = {
+      credits: { status: 'DONE', onlyMissing: false, total: linked.length, done: linked.length, succeeded: linked.length - skip.length, savedRows: rows, savedRelations: rels, failed: skip.map(function (id) { return { titleId: id, reason: 'TMDB 응답 시간이 지나 건너뛰었습니다.' } }), startedAt: cStart, finishedAt: cStart + linked.length * 420, message: null, pending: [] },
+      people: { status: 'DONE', onlyMissing: true, total: 0, done: 0, succeeded: 0, savedWorks: 0, failed: [], startedAt: null, finishedAt: null, message: null, pending: [] }
+    }
+    var ppl = {}
+    linked.forEach(function (t) { t.tmdbCredits.forEach(function (c) { ppl[c.tmdbPersonId] = 1 }) })
+    var ids = Object.keys(ppl)
+    var pStart = t0 - 2 * DAY - 2 * HOUR
+    var works = 0
+    ids.forEach(function (id) { works += (PEOPLE[id] ? PEOPLE[id].works.length : 0) })
+    o.collect.people = { status: 'DONE', onlyMissing: true, total: ids.length, done: ids.length, succeeded: ids.length - 1, savedWorks: works, failed: [{ tmdbPersonId: Number(ids[3] || 0), reason: 'TMDB가 인물 정보를 돌려주지 않았습니다.' }], startedAt: pStart, finishedAt: pStart + ids.length * 260, message: null, pending: [] }
+    o.profiled = ids.filter(function (id, i) { return i !== 3 })
+    o.personLinks = {}
+    o.personDecisions = {}
+    var who = ['이하은', '조은비']
+    personReviewRows(o, 'PENDING').slice(0, 5).forEach(function (r, i) {
+      o.personDecisions[r.legacyPersonId + '-' + r.tmdbPersonId] = { decision: i === 2 ? 'DIFFERENT' : 'SAME', by: who[i % 2], at: t0 - (5 - i) * DAY - (i * 47) * MIN }
+      if (i !== 2) o.personLinks[r.legacyPersonId] = r.tmdbKey
+    })
+  }
+  function legacyPeople(o) {
+    var map = {}
+    o.titles.forEach(function (t) {
+      if (t.st === 'DELETED') return
+      t.credits.forEach(function (c) {
+        if (!map[c.personId]) map[c.personId] = { id: c.personId, name: c.personName, nameOnly: c.nameOnly, titles: [] }
+        if (map[c.personId].titles.indexOf(t) < 0) map[c.personId].titles.push(t)
+      })
+    })
+    return map
+  }
+  function personReviewRows(o, status) {
+    var lp = legacyPeople(o)
+    var rows = []
+    Object.keys(lp).forEach(function (k) {
+      var p = lp[k]
+      var tp = PEOPLE[personTmdbId(p.name)]
+      if (!tp) return
+      var dec = o.personDecisions[p.id + '-' + tp.tmdbId] || null
+      var linked = o.personLinks[p.id] || null
+      if (!p.nameOnly && !dec) return
+      var shared = p.titles.filter(function (t) { var e = uniForTitle(t); return e && tp.works.some(function (w) { return w.e === e }) }).length
+      rows.push({
+        legacyPersonId: p.id, legacyName: p.name, legacyTitles: p.titles.map(displayOf).join(', ') || null, tmdbPersonId: tp.tmdbId, tmdbKey: String(tp.tmdbId), tmdbName: tp.name, tmdbOriginalName: null,
+        profilePath: null, tmdbTitles: tp.works.map(function (w) { return w.e.ko }).filter(function (v, i, a) { return a.indexOf(v) === i }).join(', ') || null,
+        sharedTitles: shared, sameNameCount: 1, linkedTmdbKey: linked, decision: dec ? dec.decision : null, decidedBy: dec ? dec.by : null, decidedAt: dec ? kst(dec.at) : null
+      })
+    })
+    rows = rows.filter(function (r) { return status === 'ALL' || (status === 'DECIDED' ? r.decision != null : r.decision == null && !r.linkedTmdbKey) })
+    return rows.sort(function (a, b) { return b.sharedTitles - a.sharedTitles || a.legacyName.localeCompare(b.legacyName, 'ko') })
+  }
+  function progressView(p) {
+    var o = {}
+    Object.keys(p).forEach(function (k) { if (k !== 'pending') o[k] = p[k] })
+    o.startedAt = p.startedAt ? kst(p.startedAt) : null
+    o.finishedAt = p.finishedAt ? kst(p.finishedAt) : null
+    o.failed = p.failed.slice()
+    return o
+  }
+  function advanceCollect(t) {
+    var c = db.collect.credits
+    if (c.status === 'RUNNING') {
+      var n = Math.min(c.total, Math.floor((t - c.startedAt) / 420))
+      while (c.done < n) {
+        var tt = findTitle(db, c.pending[c.done])
+        c.done++
+        if (!tt) { c.failed.push({ titleId: c.pending[c.done - 1], reason: '작품을 찾을 수 없습니다.' }); continue }
+        var r = collectCredits(tt)
+        c.succeeded++
+        c.savedRows += r.rows
+        c.savedRelations += r.relations
+      }
+      if (c.done >= c.total) { c.status = 'DONE'; c.finishedAt = c.startedAt + c.total * 420; c.message = null }
+    }
+    var p = db.collect.people
+    if (p.status === 'RUNNING') {
+      var m = Math.min(p.total, Math.floor((t - p.startedAt) / 260))
+      while (p.done < m) {
+        var id = p.pending[p.done]
+        p.done++
+        p.succeeded++
+        p.savedWorks += PEOPLE[id] ? PEOPLE[id].works.length : 0
+        if (db.profiled.indexOf(id) < 0) db.profiled.push(id)
+      }
+      if (p.done >= p.total) { p.status = 'DONE'; p.finishedAt = p.startedAt + p.total * 260 }
+    }
+  }
+  function applyPreview(t) {
+    var e = uniForTitle(t)
+    var ext = t.ext.find(function (x) { return x.provider === 'TMDB_MOVIE' || x.provider === 'TMDB_TV' })
+    if (!ext) fail(404, 'D002', '이 작품에 연결된 TMDB ID가 없습니다.')
+    var tmdbPoster = e ? uniPoster(e) : null
+    var items = []
+    if (!tmdbPoster) items.push({ field: 'POSTER', label: '포스터', current: t.posterPath, tmdb: null, action: 'NONE', reason: 'TMDB에 포스터가 없습니다.' })
+    else if (tmdbPoster === t.posterPath) items.push({ field: 'POSTER', label: '포스터', current: t.posterPath, tmdb: tmdbPoster, action: 'SAME', reason: '지금 포스터와 같습니다.' })
+    else items.push({ field: 'POSTER', label: '포스터', current: t.posterPath, tmdb: tmdbPoster, action: 'CHANGE', reason: t.posterPath ? '포스터를 바꿉니다.' : '포스터를 새로 넣습니다.' })
+    var curImdb = (t.ext.find(function (x) { return x.provider === 'IMDB' }) || {}).externalId || null
+    var tImdb = e ? e.imdb : null
+    if (!tImdb) items.push({ field: 'IMDB', label: 'IMDb 번호', current: curImdb, tmdb: null, action: 'NONE', reason: 'TMDB가 IMDb 번호를 알려 주지 않았습니다.' })
+    else if (curImdb) items.push({ field: 'IMDB', label: 'IMDb 번호', current: curImdb, tmdb: tImdb, action: curImdb === tImdb ? 'SAME' : 'KEEP', reason: curImdb === tImdb ? '지금 번호와 같습니다.' : '이미 연결된 번호는 바꾸지 않습니다.' })
+    else {
+      var owner = db.titles.find(function (x) { return x.id !== t.id && x.ext.some(function (y) { return y.provider === 'IMDB' && y.externalId === tImdb }) })
+      items.push(owner ? { field: 'IMDB', label: 'IMDb 번호', current: null, tmdb: tImdb, action: 'BLOCKED', reason: '이 번호는 작품 ' + owner.id + '번에 이미 연결되어 있습니다.' } : { field: 'IMDB', label: 'IMDb 번호', current: null, tmdb: tImdb, action: 'CHANGE', reason: 'IMDb 번호를 새로 연결합니다.' })
+    }
+    var en = t.loc.find(function (l) { return l.langCode === 'en' })
+    var enTitle = e ? (e.en || e.o) : null
+    var srcRow = e ? TITLES.find(function (x) { return x.id === e.srcId }) : null
+    var enOv = srcRow ? srcRow.ovEn || null : null
+    var tmdbEn = enTitle ? (enOv ? enTitle + '\n' + enOv : enTitle) : null
+    var curEn = en ? (en.overview ? en.localTitle + '\n' + en.overview : en.localTitle) : null
+    if (!enTitle) items.push({ field: 'EN_LOCALIZATION', label: '영어 제목과 줄거리', current: curEn, tmdb: null, action: 'NONE', reason: 'TMDB에 영어 제목이 없습니다.' })
+    else if (!en) items.push({ field: 'EN_LOCALIZATION', label: '영어 제목과 줄거리', current: null, tmdb: tmdbEn, action: 'CHANGE', reason: '영어 제목과 줄거리를 새로 넣습니다.' })
+    else if (en.source === 'MANUAL') items.push({ field: 'EN_LOCALIZATION', label: '영어 제목과 줄거리', current: curEn, tmdb: tmdbEn, action: 'KEEP', reason: '운영자가 고친 값은 바꾸지 않습니다.' })
+    else if (en.source === 'LEGACY') { var fill = !en.overview && !!enOv; items.push({ field: 'EN_LOCALIZATION', label: '영어 제목과 줄거리', current: curEn, tmdb: tmdbEn, action: fill ? 'CHANGE' : 'KEEP', reason: fill ? '예전 자료 제목은 두고 비어 있는 줄거리만 채웁니다.' : '예전 자료 값은 바꾸지 않습니다.' }) }
+    else if (curEn === tmdbEn) items.push({ field: 'EN_LOCALIZATION', label: '영어 제목과 줄거리', current: curEn, tmdb: tmdbEn, action: 'SAME', reason: '지금 값과 같습니다.' })
+    else items.push({ field: 'EN_LOCALIZATION', label: '영어 제목과 줄거리', current: curEn, tmdb: tmdbEn, action: 'CHANGE', reason: 'TMDB에서 받은 값을 새 값으로 바꿉니다.' })
+    return { titleId: t.id, provider: ext.provider, tmdbId: Number(ext.externalId), items: items }
+  }
+  function applyFields(t, fields) {
+    var pv = applyPreview(t)
+    var notes = []
+    pv.items.forEach(function (it) {
+      if (fields.indexOf(it.field) < 0 || it.action !== 'CHANGE') return
+      if (it.field === 'POSTER') { t.posterPath = it.tmdb; notes.push('포스터') }
+      if (it.field === 'IMDB') { t.ext.push({ provider: 'IMDB', externalId: it.tmdb, matchMethod: 'TMDB', verified: false }); notes.push('IMDb 번호 ' + it.tmdb) }
+      if (it.field === 'EN_LOCALIZATION') {
+        var parts = it.tmdb.split('\n')
+        var en = t.loc.find(function (l) { return l.langCode === 'en' })
+        if (en && en.source === 'LEGACY') en.overview = parts[1] || null
+        else if (en) { en.localTitle = parts[0]; en.overview = parts[1] || null; en.source = 'TMDB' }
+        else t.loc.push({ langCode: 'en', localTitle: parts[0], overview: parts[1] || null, source: 'TMDB' })
+        notes.push('영어 제목·줄거리')
+      }
+    })
+    if (notes.length) { t.metaVersion++; t.updatedAt = now() }
+    return { titleId: t.id, note: (notes.length ? notes.join(', ') + ' 을(를) 반영했습니다. ' : '바꿀 값이 없었습니다. ') + '원제·공개일·상영 시간·상태는 예전 시스템 값을 그대로 둡니다.', posterPath: t.posterPath, imdbId: (t.ext.find(function (x) { return x.provider === 'IMDB' }) || {}).externalId || null }
+  }
+  function seedTmdbWith(o, t0) {
+    var prev = db
+    db = o
+    try { seedTmdb(o, t0) } finally { db = prev }
+  }
+
   var db
   var store = (function () {
     var mem = null
@@ -1147,7 +1478,7 @@
     }
   })()
   db = store.load()
-  if (!db || db.v !== 2) db = seed()
+  if (!db || db.v !== 3) db = seed()
   tick(db, now())
   store.save(db)
 
@@ -1209,7 +1540,7 @@
     return {
       title: { titleId: t.id, titleType: t.type, originalTitle: t.o, originalLanguage: t.lang, releaseDate: t.d, runtimeMin: t.rt, status: t.st, animation: t.ani, popularity: t.pop, voteAverage: t.va, voteCount: t.vc, posterPath: t.posterPath, metaVersion: t.metaVersion },
       externalIds: clone(t.ext), localizations: clone(t.loc), regions: clone(t.regions), genres: t.g.slice(), countries: t.c.slice(),
-      seasons: clone(t.seasons), credits: clone(t.credits)
+      seasons: clone(t.seasons), credits: clone(t.credits), tmdbCredits: clone(t.tmdbCredits || []), tmdbRelations: clone(t.tmdbRelations || [])
     }
   }
 
@@ -1412,7 +1743,7 @@
   on('POST', '/api/admin/catalog/external-ids', function (c) { saveExternalId(c.body, c.worker); return { status: 204 } })
   on('POST', '/api/admin/catalog/localizations', function (c) { saveLocalization(c.body); return { status: 204 } })
   on('GET', '/api/admin/tmdb/search', function (c) { if (!c.q.query) fail(400, 'C001', '입력값이 올바르지 않습니다.', '검색어를 적어 주세요.'); return tmdbSearch(c.q.type === 'SERIES' ? 'SERIES' : 'MOVIE', c.q.query, c.q.year) })
-  on('POST', '/api/admin/tmdb/titles/:id/apply', function (c) { return tmdbApply(c.p.id) })
+  on('POST', '/api/admin/tmdb/titles/:id/apply', function (c) { if (!c.q.fields) return tmdbApply(c.p.id); var f = String(c.q.fields).split(',').map(function (x) { return x.trim().toUpperCase() }).filter(Boolean); f.forEach(function (x) { if (['POSTER', 'IMDB', 'EN_LOCALIZATION'].indexOf(x) < 0) fail(400, 'C001', '입력값이 올바르지 않습니다.', '반영 항목은 POSTER, IMDB, EN_LOCALIZATION 가운데에서 고릅니다: ' + x) }); return applyFields(getTitle(c.p.id), f) })
   on('GET', '/api/admin/dashboard/overview', function (c) { return overview(db, c.t) })
   on('GET', '/api/admin/dashboard/statistics', function () { return statistics(db) })
   on('GET', '/api/admin/dashboard/batch-trend', function (c) { return trend(db, Math.max(1, Math.min(60, Number(c.q.days || 7))), c.t) })
@@ -1849,16 +2180,10 @@
     var t = getTitle(c.p.id)
     var ext = t.ext.find(function (e) { return e.provider === 'TMDB_MOVIE' || e.provider === 'TMDB_TV' })
     if (!ext) fail(404, 'D002', 'TMDB 연결이 없습니다.', '이 작품에는 TMDB 연결이 없습니다. 먼저 TMDB와 이어 주세요.')
-    var u = universeTitle(ext.externalId, t.type)
-    var src = u && u.kind === 'catalog' ? u.src : null
-    var cast = src ? (src.cast || []).length : 0
-    var crew = src ? (src.dir || []).length + (src.wr || []).length : 0
-    var extraCrew = 6 + hash(t.id) % 30
-    var received = cast + crew + extraCrew + (t.type === 'SERIES' ? 8 + hash(t.o) % 40 : 4 + hash(t.o) % 12)
-    t.credits.forEach(function (x) { x.nameOnly = false })
+    var r = collectCredits(t)
     t.metaVersion++
     t.updatedAt = c.t
-    return { titleId: t.id, received: received, saved: Math.min(received, 500) }
+    return { titleId: t.id, received: r.rows, saved: r.rows }
   })
 
   on('GET', '/api/governance/approvals/stats', function (c) {
@@ -1882,6 +2207,111 @@
       }
     })
     return { byStatus: byStatus, daily: daily }
+  })
+
+  on('GET', '/api/catalog/tmdb/lists/:name', function (c) {
+    var name = c.p.name
+    var valid = ['trending', 'popular-movie', 'popular-tv', 'now-playing', 'upcoming', 'top-movie', 'top-tv', 'on-air', 'sports', 'news']
+    if (valid.indexOf(name) < 0) fail(400, 'C001', '입력값이 올바르지 않습니다.', '목록 이름이 올바르지 않습니다.')
+    var base = UNIVERSE.filter(function (e) { return !e.list })
+    var list
+    if (name === 'sports' || name === 'news') list = UNIVERSE.filter(function (e) { return e.list === name })
+    else if (name === 'popular-movie') list = base.filter(function (e) { return e.kind === 'movie' }).sort(function (a, b) { return b.vc - a.vc })
+    else if (name === 'popular-tv' || name === 'on-air') list = base.filter(function (e) { return e.kind === 'tv' && (name !== 'on-air' || e.st === 'RETURNING') }).sort(function (a, b) { return b.vc - a.vc })
+    else if (name === 'top-movie') list = base.filter(function (e) { return e.kind === 'movie' }).sort(function (a, b) { return b.va - a.va })
+    else if (name === 'top-tv') list = base.filter(function (e) { return e.kind === 'tv' }).sort(function (a, b) { return b.va - a.va })
+    else if (name === 'now-playing' || name === 'upcoming') list = base.filter(function (e) { return e.kind === 'movie' }).sort(function (a, b) { return b.d.localeCompare(a.d) }).slice(0, 12)
+    else list = base.slice().sort(function (a, b) { return b.d.localeCompare(a.d) })
+    var size = 20
+    var pg = Math.max(1, Number(c.q.page || 1))
+    return { page: pg, totalPages: Math.max(1, Math.ceil(list.length / size)), items: list.slice((pg - 1) * size, pg * size).map(function (e) { return uniCard(e) }) }
+  })
+  on('GET', '/api/catalog/tmdb/search', function (c) {
+    var n = norm(c.q.query)
+    if (!n) fail(400, 'C001', '입력값이 올바르지 않습니다.', '검색어를 적어 주세요.')
+    var items = UNIVERSE.filter(function (e) { return [e.ko, e.o, e.en].some(function (x) { return x && norm(x).indexOf(n) >= 0 }) }).map(function (e) { return uniCard(e) })
+    Object.keys(PEOPLE).forEach(function (k) { var p = PEOPLE[k]; if (norm(p.name).indexOf(n) >= 0) items.push({ kind: 'person', tmdbId: p.tmdbId, title: p.name, originalTitle: null, date: null, imageUrl: null, backdropUrl: null, voteAverage: null, overview: null, note: p.works.slice(0, 3).map(function (w) { return w.e.ko }).join(', '), internalTitleId: null }) })
+    var pg = Math.max(1, Number(c.q.page || 1))
+    return { page: pg, totalPages: Math.max(1, Math.ceil(items.length / 20)), items: items.slice((pg - 1) * 20, pg * 20) }
+  })
+  on('GET', '/api/catalog/tmdb/titles/tv/:id/seasons/:no/episodes/:ep', function (c) {
+    var e = uniFind('tv', c.p.id)
+    var s = uniSeason(e, c.p.no)
+    var n = Number(c.p.ep)
+    if (!(n >= 1 && n <= s[3])) fail(404, 'D004', 'TMDB에서 회차를 찾지 못했습니다.', n + '회가 없습니다.')
+    var ep = uniEpisode(e, s, n)
+    return { seasonNo: s[0], episodeNo: n, name: ep.name, overview: ep.overview, airDate: ep.airDate, runtime: ep.runtime, stillUrl: null, voteAverage: ep.voteAverage, videos: [], cast: uniCast(e), crew: e.dir.map(function (d) { return { tmdbId: personTmdbId(d), name: d, profileUrl: null, role: '연출', episodeCount: null } }), stills: [] }
+  })
+  on('GET', '/api/catalog/tmdb/titles/tv/:id/seasons/:no', function (c) {
+    var e = uniFind('tv', c.p.id)
+    var s = uniSeason(e, c.p.no)
+    var eps = []
+    for (var n = 1; n <= s[3]; n++) eps.push(uniEpisode(e, s, n))
+    return { seasonNo: s[0], name: s[1], overview: null, episodes: eps }
+  })
+  on('GET', '/api/catalog/tmdb/titles/:kind/:id', function (c) {
+    if (c.p.kind !== 'movie' && c.p.kind !== 'tv') fail(400, 'C001', '입력값이 올바르지 않습니다.', '종류는 movie나 tv입니다.')
+    return exploreTitle(c.p.kind, c.p.id)
+  })
+  on('GET', '/api/catalog/tmdb/people/:id/co-workers', function (c) { return exploreCoWorkers(c.p.id) })
+  on('GET', '/api/catalog/tmdb/people/:id', function (c) { return explorePerson(c.p.id) })
+  on('GET', '/api/catalog/people/tmdb/:id/co-stars', function (c) { return catalogCoStars(c.p.id, c.q.limit) })
+
+  on('GET', '/api/admin/catalog/person-reviews', function (c) {
+    var st = c.q.status || 'PENDING'
+    if (['PENDING', 'DECIDED', 'ALL'].indexOf(st) < 0) fail(400, 'C001', '입력값이 올바르지 않습니다.', '상태는 PENDING, DECIDED, ALL 가운데 하나입니다.')
+    return personReviewRows(db, st).slice(0, Math.max(1, Math.min(500, Number(c.q.limit || 200))))
+  })
+  on('POST', '/api/admin/catalog/person-reviews', function (c) {
+    var b = c.body || {}
+    var d = String(b.decision || '').toUpperCase()
+    if (d !== 'SAME' && d !== 'DIFFERENT') fail(400, 'C001', '입력값이 올바르지 않습니다.', 'decision은 SAME이나 DIFFERENT입니다.')
+    var lp = legacyPeople(db)[b.legacyPersonId]
+    var tp = PEOPLE[Number(b.tmdbPersonId)]
+    if (!lp || !tp) fail(404, 'C404', '인물을 찾을 수 없습니다.')
+    if (d === 'SAME') {
+      var other = Object.keys(db.personLinks).find(function (k) { return Number(k) !== lp.id && db.personLinks[k] === String(tp.tmdbId) })
+      if (other) fail(409, 'P001', '프로시저가 요청을 거절했습니다.', '이 TMDB 인물은 이미 예전 인물 ' + other + '번과 이어져 있습니다.')
+      db.personLinks[lp.id] = String(tp.tmdbId)
+      db.titles.forEach(function (t) { t.credits.forEach(function (x) { if (x.personId === lp.id) x.nameOnly = false }) })
+    } else if (db.personLinks[lp.id] === String(tp.tmdbId)) delete db.personLinks[lp.id]
+    db.personDecisions[lp.id + '-' + tp.tmdbId] = { decision: d, by: c.worker || '운영자', at: c.t }
+    return { status: 204 }
+  })
+  on('GET', '/api/admin/tmdb/titles/:id/apply-preview', function (c) { return applyPreview(getTitle(c.p.id)) })
+  on('GET', '/api/admin/tmdb/relation-candidates', function (c) {
+    var map = {}
+    live(db).forEach(function (t) {
+      (t.tmdbRelations || []).forEach(function (r) {
+        if (internalIdFor(r.targetKind === 'MOVIE' ? 'movie' : 'tv', r.targetTmdbId)) return
+        var k = r.targetKind + r.targetTmdbId
+        if (!map[k]) map[k] = { targetKind: r.targetKind, targetTmdbId: r.targetTmdbId, targetTitle: r.targetTitle, originalTitle: r.originalTitle, posterPath: r.posterPath, releaseDate: r.releaseDate, referenceCount: 0, refs: [] }
+        if (map[k].refs.indexOf(displayOf(t)) < 0) { map[k].referenceCount++; map[k].refs.push(displayOf(t)) }
+      })
+    })
+    return Object.keys(map).map(function (k) { var x = map[k]; return { targetKind: x.targetKind, targetTmdbId: x.targetTmdbId, targetTitle: x.targetTitle, originalTitle: x.originalTitle, posterPath: x.posterPath, releaseDate: x.releaseDate, referenceCount: x.referenceCount, referencedBy: x.refs.join(', ') } })
+      .sort(function (a, b) { return b.referenceCount - a.referenceCount }).slice(0, Math.max(1, Math.min(200, Number(c.q.limit || 50))))
+  })
+  on('GET', '/api/admin/tmdb/credits', function (c) { advanceCollect(c.t); return progressView(db.collect.credits) })
+  on('POST', '/api/admin/tmdb/credits', function (c) {
+    advanceCollect(c.t)
+    if (db.collect.credits.status === 'RUNNING') fail(409, 'P001', '이미 모으는 중입니다.', '지금 돌고 있는 수집이 끝난 뒤 다시 시작해 주세요.')
+    var only = c.q.onlyMissing === 'true'
+    var limit = Math.max(1, Math.min(500, Number(c.q.limit || 200)))
+    var targets = tmdbLinkedTitles().filter(function (t) { return !only || !(t.tmdbCredits || []).length }).slice(0, limit).map(function (t) { return t.id })
+    db.collect.credits = { status: targets.length ? 'RUNNING' : 'DONE', onlyMissing: only, total: targets.length, done: 0, succeeded: 0, savedRows: 0, savedRelations: 0, failed: [], startedAt: c.t, finishedAt: targets.length ? null : c.t, message: targets.length ? null : '모을 작품이 없습니다. 모든 작품에 출연진이 있습니다.', pending: targets }
+    return progressView(db.collect.credits)
+  })
+  on('GET', '/api/admin/tmdb/people/profiles', function (c) { advanceCollect(c.t); return progressView(db.collect.people) })
+  on('POST', '/api/admin/tmdb/people/profiles', function (c) {
+    advanceCollect(c.t)
+    if (db.collect.people.status === 'RUNNING') fail(409, 'P001', '이미 모으는 중입니다.', '지금 돌고 있는 수집이 끝난 뒤 다시 시작해 주세요.')
+    var only = c.q.onlyMissing === 'true'
+    var ids = {}
+    tmdbLinkedTitles().forEach(function (t) { (t.tmdbCredits || []).forEach(function (x) { ids[x.tmdbPersonId] = 1 }) })
+    var targets = Object.keys(ids).filter(function (id) { return !only || db.profiled.indexOf(id) < 0 }).slice(0, Math.max(1, Math.min(5000, Number(c.q.limit || 2000))))
+    db.collect.people = { status: targets.length ? 'RUNNING' : 'DONE', onlyMissing: only, total: targets.length, done: 0, succeeded: 0, savedWorks: 0, failed: [], startedAt: c.t, finishedAt: targets.length ? null : c.t, message: targets.length ? null : '모을 인물이 없습니다. 모든 인물 정보를 이미 받았습니다.', pending: targets }
+    return progressView(db.collect.people)
   })
 
   on('GET', '/api/operation/issues/:id/attachments', function (c) { var g = getIssue(c); return db.attachments.filter(function (a) { return a.issueId === g.i.id }).map(attachmentView) })
@@ -2262,6 +2692,34 @@
       var cn = call('schedule_cancel_slot', { slotId: slotNo, reason: '채팅에서 취소 요청' }, null)
       if (cn.approval) say('편성 #' + slotNo + ' 취소 승인 요청 #' + cn.approval.id + ' 을 올렸습니다.')
       else denied(cn)
+    } else if (/함께\s*(출연|나온)|출연작/.test(text)) {
+      var nt2 = norm(text)
+      var who = Object.keys(PEOPLE).map(function (k) { return PEOPLE[k] }).filter(function (p) { return nt2.indexOf(norm(p.name)) >= 0 }).sort(function (a, b) { return b.name.length - a.name.length })[0]
+      if (!who) say('어느 배우인지 이름을 알려 주세요. 예: "송강호와 함께 출연한 배우 알려줘"')
+      else if (/출연작/.test(text) && !/함께/.test(text)) {
+        var pc = call('content_get_person_credits', { tmdbPersonId: who.tmdbId }, function () { return explorePerson(who.tmdbId) })
+        if (pc.error) denied(pc)
+        else say(who.name + ' 출연작 ' + pc.data.castWorks.length + '편' + (pc.data.crewWorks.length ? ', 제작 참여 ' + pc.data.crewWorks.length + '편' : '') + ':\n' + pc.data.castWorks.concat(pc.data.crewWorks).slice(0, 10).map(function (w) { return '· ' + w.title + ' (' + (w.date || '').slice(0, 4) + ')' + (w.note ? ' ' + w.note : '') + (w.internalTitleId ? ' · 우리 작품 #' + w.internalTitleId : '') }).join('\n'))
+      } else {
+        var cs = call('content_get_co_stars', { tmdbPersonId: who.tmdbId, limit: 10 }, function () { return catalogCoStars(who.tmdbId, 10) })
+        if (cs.error) denied(cs)
+        else if (!cs.data.length) say('우리 작품 중에는 ' + who.name + ' 와(과) 함께 출연한 배우가 없습니다.')
+        else say('우리 작품에서 ' + who.name + ' 와(과) 함께 출연한 배우입니다.\n' + cs.data.slice(0, 8).map(function (x) { return '· ' + x.personName + ' ' + x.sharedCount + '편 (' + x.sharedTitles + ')' }).join('\n'))
+      }
+    } else if (/중복/.test(text)) {
+      var dp = call('content_find_duplicate_titles', {}, function () {
+        var seen = {}
+        var out = []
+        live(db).forEach(function (t) { var k = norm(t.o) + (t.d || '').slice(0, 4); if (seen[k]) out.push([seen[k], t]); else seen[k] = t })
+        return out
+      })
+      if (dp.error) denied(dp)
+      else if (!dp.data.length) say('원제와 공개 연도가 겹치는 작품은 없습니다. 같은 원작을 다시 만든 작품(예: 올드보이 2003년과 2013년)은 연도가 달라 중복으로 보지 않습니다.')
+      else say('겹치는 작품 ' + dp.data.length + '쌍:\n' + dp.data.map(function (x) { return '· #' + x[0].id + ' ' + displayOf(x[0]) + ' / #' + x[1].id + ' ' + displayOf(x[1]) }).join('\n'))
+    } else if (titleNo && /TMDB/i.test(text) && /견주|견줘|비교|다른|차이|대조/.test(text)) {
+      var cp = call('content_compare_tmdb', { titleId: titleNo }, function () { return applyPreview(getTitle(titleNo)) })
+      if (cp.error) denied(cp)
+      else { var act = { CHANGE: '바뀜', SAME: '같음', KEEP: '그대로 둠', BLOCKED: '막힘', NONE: 'TMDB에 없음' }; say(titleName(titleNo) + ' 을(를) TMDB 값과 견준 결과입니다.\n' + cp.data.items.map(function (i) { return '· ' + i.label + ': ' + act[i.action] + ' — ' + i.reason }).join('\n') + '\n반영은 작품 상세의 TMDB 카드에서 항목을 골라 할 수 있습니다.') }
     } else if (/빠진\s*회차|회차\s*(비교|빠짐|누락)|누락\s*회차/.test(text)) {
       var gid = titleNo
       if (!gid) { var nt = norm(text); var hit = db.titles.filter(function (x) { return x.type === 'SERIES' && x.st !== 'DELETED' }).find(function (x) { return [koOf(x), x.o].some(function (nm) { return nm && nt.indexOf(norm(nm)) >= 0 }) }); gid = hit ? hit.id : null }
