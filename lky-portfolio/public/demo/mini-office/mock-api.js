@@ -2289,8 +2289,28 @@
   }
   function notFoundTitle(kind, id) { fail(404, 'D004', 'TMDB에서 작품을 찾지 못했습니다.', 'TMDB ' + kind + ' ' + id + ' 번 작품이 없습니다.') }
   function notFoundPerson(id) { fail(404, 'D004', 'TMDB에서 인물을 찾지 못했습니다.', 'TMDB 인물 ' + id + ' 번이 없습니다.') }
+  function lightPerson(x) { return { tmdbId: x[0], name: x[1], profileUrl: im(x[2], 'w185'), role: x[3], episodeCount: x[4] } }
+  function expandTitle(d) {
+    if (!d || !d.L) return d
+    return {
+      kind: d.kind, tmdbId: d.tmdbId, internalTitleId: null, title: d.title, originalTitle: d.originalTitle, tagline: d.tagline, overview: d.overview,
+      posterUrl: im(d.poster, 'w500'), backdropUrl: im(d.backdrop, 'w1280'), date: d.date, runtime: d.runtime, status: d.status, certification: d.certification,
+      voteAverage: d.voteAverage, voteCount: d.voteCount, genres: d.genres, countries: d.countries, companies: d.companies,
+      makers: d.makers.map(lightPerson), cast: d.cast.map(lightPerson),
+      videos: d.videos.map(function (v) { return { name: v[0], key: v[1], type: v[2], language: v[3] } }),
+      seasons: d.seasons.map(function (x) { return { seasonNo: x[0], name: x[1], airDate: x[2], episodeCount: x[3], posterUrl: im(x[4], 'w342') } }),
+      similar: d.similar.map(function (a) { return unpackCard(a, null) }), recommendations: d.recommendations.map(function (a) { return unpackCard(a, null) }),
+      collection: d.collection.map(function (a) { return unpackCard(a, null) }), collectionName: d.collectionName, keywords: d.keywords,
+      providers: d.providers.map(function (x) { return { name: x[0], logoUrl: im(x[1], 'w92'), method: x[2] } }), providerLink: d.providerLink,
+      reviews: d.reviews, homepage: d.homepage, tmdbUrl: 'https://www.themoviedb.org/' + d.kind + '/' + d.tmdbId
+    }
+  }
+  function expandSeason(d) {
+    if (!d || !d.L) return d
+    return { seasonNo: d.seasonNo, name: d.name, overview: d.overview, episodes: d.episodes.map(function (e) { return { episodeNo: e[0], name: e[1], overview: e[2], airDate: e[3], runtime: e[4], stillUrl: im(e[5], 'w300'), voteAverage: e[6], still: im(e[5], 'w780') } }), extra: {} }
+  }
   function staticTitle(kind, id) {
-    var d = staticGet('t/' + kind + '-' + id + '.json')
+    var d = expandTitle(staticGet('t/' + kind + '-' + id + '.json'))
     if (d) {
       var o = clone(d)
       o.internalTitleId = internalIdFor(kind, id)
@@ -2310,7 +2330,7 @@
     }
   }
   function staticSeason(id, no) {
-    var d = staticGet('s/' + id + '-' + no + '.json')
+    var d = expandSeason(staticGet('s/' + id + '-' + no + '.json'))
     if (!d) fail(404, 'D004', 'TMDB에서 시즌을 찾지 못했습니다.', '시즌 ' + no + ' 이(가) 없습니다.')
     return d
   }
@@ -2326,6 +2346,20 @@
   function fallbackPerson(id) {
     var sh = staticGet('q/' + shardOf(id) + '.json')
     var q = sh && sh[id]
+    if (!q) {
+      var found = null
+      Object.keys(STATIC).forEach(function (k) {
+        if (k.indexOf('t/') !== 0 || !STATIC[k]) return
+        var t = expandTitle(STATIC[k])
+        t.makers.concat(t.cast).forEach(function (p) {
+          if (p.tmdbId !== Number(id)) return
+          if (!found) found = { n: p.name, i: p.profileUrl ? p.profileUrl.replace('https://image.tmdb.org/t/p/w185', '') : null, w: [] }
+          if (!found.w.some(function (w) { return w[0] === t.kind + ':' + t.tmdbId })) found.w.push([t.kind + ':' + t.tmdbId, p.role])
+          if (!findCard(t.kind, t.tmdbId)) STATIC['c/' + shardOf(t.tmdbId) + '.json'] = Object.assign({}, STATIC['c/' + shardOf(t.tmdbId) + '.json'] || {}, (function () { var o = {}; o[t.kind + ':' + t.tmdbId] = [t.kind === 'tv' ? 1 : 0, t.tmdbId, t.title, t.originalTitle, t.date, t.posterUrl ? t.posterUrl.replace('https://image.tmdb.org/t/p/w500', '') : null, null, t.voteAverage, null, null]; return o })())
+        })
+      })
+      q = found
+    }
     if (!q) notFoundPerson(id)
     var cast = [], crew = []
     q.w.forEach(function (w) {
@@ -2369,7 +2403,8 @@
     var ep = s.episodes.find(function (x) { return x.episodeNo === n })
     if (!ep) fail(404, 'D004', 'TMDB에서 회차를 찾지 못했습니다.', n + '회가 없습니다.')
     var x = (s.extra || {})[n] || { crew: [], guests: [], still: null }
-    var t = staticGet('t/tv-' + c.p.id + '.json')
+    var t = expandTitle(staticGet('t/tv-' + c.p.id + '.json'))
+    if (!x.still && ep.still) x = { crew: [], guests: [], still: ep.still }
     var seen = {}
     var cast = []
     ;(t ? t.cast.slice(0, 15).map(function (p) { return { tmdbId: p.tmdbId, name: p.name, profileUrl: p.profileUrl, role: p.role, episodeCount: null } }) : []).concat(x.guests).forEach(function (p) { if (cast.length < 40 && !seen[p.tmdbId]) { seen[p.tmdbId] = 1; cast.push(p) } })
@@ -2377,7 +2412,7 @@
   })
   on('GET', '/api/catalog/tmdb/titles/tv/:id/seasons/:no', function (c) {
     var s = staticSeason(c.p.id, c.p.no)
-    return { seasonNo: s.seasonNo, name: s.name, overview: s.overview, episodes: s.episodes }
+    return { seasonNo: s.seasonNo, name: s.name, overview: s.overview, episodes: s.episodes.map(function (e) { return { episodeNo: e.episodeNo, name: e.name, overview: e.overview, airDate: e.airDate, runtime: e.runtime, stillUrl: e.stillUrl, voteAverage: e.voteAverage } }) }
   })
   on('GET', '/api/catalog/tmdb/titles/:kind/:id', function (c) {
     if (c.p.kind !== 'movie' && c.p.kind !== 'tv') fail(400, 'C001', '입력값이 올바르지 않습니다.', '작품 종류는 movie 또는 tv만 됩니다.')
@@ -3067,15 +3102,46 @@
   }
 
   var STATIC = {}
+  var BUNDLES = {}
+  function bundleOf(rel) {
+    var m
+    if ((m = rel.match(/^t\/(movie|tv)-(\d+)\.json$/))) return 't' + (Number(m[2]) % 256)
+    if ((m = rel.match(/^s\/(\d+)-\d+\.json$/))) return 's' + (Number(m[1]) % 256)
+    if ((m = rel.match(/^p\/(\d+)\.json$/))) return 'p' + (Number(m[1]) % 128)
+    if ((m = rel.match(/^([cq])\/(\d+)\.json$/))) return m[1] + m[2]
+    if (rel.indexOf('l/') === 0) return 'l'
+    return 'search'
+  }
+  function readBundle(buf) {
+    var head = new Uint8Array(buf.slice(0, 2))
+    if (head[0] !== 0x1f || head[1] !== 0x8b || typeof DecompressionStream === 'undefined') return new Response(buf).json()
+    return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
+  }
+  function loadBundle(name) {
+    if (!BUNDLES[name]) {
+      BUNDLES[name] = realFetch(asset('tmdb/' + name + '.gz')).then(function (r) { return r.ok ? r.arrayBuffer() : null }).then(function (buf) { return buf ? readBundle(buf) : {} }).catch(function () { return {} }).then(function (v) {
+        Object.keys(v || {}).forEach(function (k) { STATIC[k] = v[k] })
+        return v
+      })
+    }
+    return BUNDLES[name]
+  }
   function loadStatic(rel) {
     if (Object.prototype.hasOwnProperty.call(STATIC, rel)) return Promise.resolve(STATIC[rel])
-    return realFetch(asset('tmdb/' + rel)).then(function (r) { return r.ok ? r.json() : null }).catch(function () { return null }).then(function (v) { STATIC[rel] = v; return v })
+    return loadBundle(bundleOf(rel)).then(function () { if (!Object.prototype.hasOwnProperty.call(STATIC, rel)) STATIC[rel] = null; return STATIC[rel] })
   }
   function prepare(path, q) {
     var m
     if ((m = path.match(/^\/api\/catalog\/tmdb\/lists\/([^/]+)$/))) return loadStatic('l/' + m[1] + '-' + Math.max(1, Number(q.get('page') || 1)) + '.json')
     if (path === '/api/catalog/tmdb/search') return loadStatic('search.json')
     if ((m = path.match(/^\/api\/catalog\/tmdb\/titles\/tv\/(\d+)\/seasons\/(\d+)/))) return Promise.all([loadStatic('s/' + m[1] + '-' + m[2] + '.json'), REAL_T['tv:' + m[1]] ? loadStatic('t/tv-' + m[1] + '.json') : null])
+    if ((m = path.match(/^\/api\/catalog\/tmdb\/people\/(\d+)/)) && !REAL_P[m[1]]) return loadStatic('q/' + shardOf(m[1]) + '.json').then(function (sh) {
+      var q2 = sh && sh[m[1]]
+      if (!q2) return null
+      var need = {}
+      q2.w.forEach(function (w) { need[shardOf(w[0].split(':')[1])] = 1 })
+      return Promise.all(Object.keys(need).map(function (k) { return loadStatic('c/' + k + '.json') }))
+    })
     if ((m = path.match(/^\/api\/catalog\/tmdb\/titles\/(movie|tv)\/(\d+)$/))) return REAL_T[m[1] + ':' + m[2]] ? loadStatic('t/' + m[1] + '-' + m[2] + '.json') : loadStatic('c/' + shardOf(m[2]) + '.json')
     if ((m = path.match(/^\/api\/catalog\/tmdb\/people\/(\d+)/))) {
       if (REAL_P[m[1]]) return loadStatic('p/' + m[1] + '.json')
